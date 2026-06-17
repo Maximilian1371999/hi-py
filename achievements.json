@@ -1,0 +1,68 @@
+{
+  "achievements": [
+    {
+      "id": "first_lesson",
+      "title": "Первый шаг",
+      "description": "Пройдите первый урок на 100%",
+      "icon": "fas fa-graduation-cap",
+      "condition": {"type": "lesson_complete_100", "value": "1"},
+      "reward": 50
+    },
+    {
+      "id": "three_lessons",
+      "title": "Ученик",
+      "description": "Пройдите 3 урока на 100%",
+      "icon": "fas fa-book-open",
+      "condition": {"type": "lessons_completed", "value": 3},
+      "reward": 100
+    },
+    {
+      "id": "five_lessons",
+      "title": "Знаток",
+      "description": "Пройдите 5 уроков на 100%",
+      "icon": "fas fa-book-reader",
+      "condition": {"type": "lessons_completed", "value": 5},
+      "reward": 150
+    },
+    {
+      "id": "first_olympiad",
+      "title": "Олимпиец",
+      "description": "Решите первую олимпиадную задачу",
+      "icon": "fas fa-trophy",
+      "condition": {"type": "olympiad_solved", "value": 1},
+      "reward": 80
+    },
+    {
+      "id": "eight_olympiad",
+      "title": "Олимпийский чемпион",
+      "description": "Решите 8 олимпиадных задач",
+      "icon": "fas fa-medal",
+      "condition": {"type": "olympiad_solved", "value": 8},
+      "reward": 300
+    },
+    {
+      "id": "first_raid",
+      "title": "Рейдер",
+      "description": "Пройдите первый рейд",
+      "icon": "fas fa-shield-halved",
+      "condition": {"type": "raids_solved", "value": 1},
+      "reward": 100
+    },
+    {
+      "id": "rating_500",
+      "title": "Золотой рейтинг",
+      "description": "Достигните 500 рейтинга",
+      "icon": "fas fa-star",
+      "condition": {"type": "rating", "value": 500},
+      "reward": 200
+    },
+    {
+      "id": "coins_1000",
+      "title": "Богач",
+      "description": "Накопите 1000 монет",
+      "icon": "fas fa-coins",
+      "condition": {"type": "coins", "value": 1000},
+      "reward": 100
+    }
+  ]
+}

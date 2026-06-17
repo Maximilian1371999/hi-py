@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Регистрация - Hi-Py</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-dark: #3A0470;
+            --primary-main: #5C0DAC;
+            --primary-light: #8B42D6;
+            --secondary-a-light: #DB37BC;
+            --text-light: #FFFFFF;
+            --text-gray: #E0E0E0;
+            --background-dark: #0A0A14;
+            --background-medium: #151522;
+            --success-color: #00ff9d;
+            --error-color: #ff375f;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, var(--background-dark), var(--background-medium));
+            color: var(--text-light);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .register-container {
+            width: 100%;
+            max-width: 500px;
+            background: linear-gradient(135deg, rgba(30, 26, 62, 0.95), rgba(18, 18, 46, 0.95));
+            border-radius: 20px;
+            padding: 40px;
+            border: 1px solid var(--primary-light);
+            box-shadow: 0 0 50px rgba(139, 66, 214, 0.5);
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Dancing Script', cursive;
+            font-size: 48px;
+            color: var(--secondary-a-light);
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .logo i {
+            margin-right: 15px;
+            color: var(--primary-light);
+            animation: float 3s ease-in-out infinite;
+        }
+
+        .register-form h2 {
+            color: var(--primary-light);
+            margin-bottom: 10px;
+            font-size: 28px;
+            text-align: center;
+        }
+
+        .form-subtitle {
+            color: var(--text-gray);
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 16px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            color: var(--primary-light);
+            margin-bottom: 8px;
+            font-size: 15px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid var(--primary-light);
+            background: rgba(0, 0, 0, 0.3);
+            color: var(--text-light);
+            font-size: 16px;
+            transition: all 0.3s ease;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: var(--secondary-a-light);
+            box-shadow: 0 0 0 3px rgba(219, 55, 188, 0.25);
+        }
+
+        .form-hint {
+            font-size: 12px;
+            color: var(--text-gray);
+            margin-top: 5px;
+            margin-left: 5px;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 10px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 10px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--primary-main), var(--primary-light));
+            color: var(--text-light);
+        }
+
+        .btn-primary:hover {
+            background: linear-gradient(135deg, var(--primary-dark), var(--primary-main));
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(91, 13, 172, 0.4);
+        }
+
+        .register-benefits {
+            background: rgba(58, 4, 112, 0.2);
+            border-radius: 10px;
+            padding: 20px;
+            margin: 25px 0;
+            border-left: 4px solid var(--secondary-a-light);
+        }
+
+        .register-benefits h3 {
+            color: var(--secondary-a-light);
+            margin-bottom: 15px;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+        }
+
+        .register-benefits h3 i {
+            margin-right: 10px;
+        }
+
+        .register-benefits ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .register-benefits li {
+            margin-bottom: 10px;
+            color: var(--text-gray);
+            display: flex;
+            align-items: center;
+        }
+
+        .register-benefits li i {
+            color: var(--success-color);
+            margin-right: 10px;
+            font-size: 14px;
+        }
+
+        .register-benefits li strong {
+            color: var(--text-light);
+        }
+
+        .register-links {
+            margin-top: 25px;
+            text-align: center;
+            color: var(--text-gray);
+            border-top: 1px solid rgba(139, 66, 214, 0.2);
+            padding-top: 20px;
+        }
+
+        .register-links a {
+            color: var(--primary-light);
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .register-links a:hover {
+            text-decoration: underline;
+        }
+
+        .register-links p {
+            margin-bottom: 10px;
+        }
+
+        .message {
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+            display: none;
+        }
+
+        .message.success {
+            background: rgba(0, 255, 157, 0.1);
+            border: 1px solid var(--success-color);
+            color: var(--success-color);
+            display: block;
+        }
+
+        .message.error {
+            background: rgba(255, 55, 95, 0.1);
+            border: 1px solid var(--error-color);
+            color: var(--error-color);
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+    </style>
+</head>
+<body>
+    <div class="register-container">
+        <div class="logo">
+            <i class="fas fa-rocket"></i>
+            Hi-Py
+        </div>
+
+        <div class="register-form">
+            <h2>Присоединяйтесь к космическому обучению!</h2>
+            <p class="form-subtitle">Создайте аккаунт, чтобы начать свой путь в освоении Python</p>
+
+            <div id="message" class="message"></div>
+
+            <div class="form-group">
+                <label for="username"><i class="fas fa-user"></i> Имя пользователя</label>
+                <input type="text" id="username" placeholder="Введите имя пользователя" autocomplete="username">
+                <div class="form-hint">Минимум 3 символа</div>
+            </div>
+
+            <div class="form-group">
+                <label for="password"><i class="fas fa-lock"></i> Пароль</label>
+                <input type="password" id="password" placeholder="Введите пароль" autocomplete="new-password">
+                <div class="form-hint">Минимум 6 символов</div>
+            </div>
+
+            <div class="form-group">
+                <label for="confirm-password"><i class="fas fa-lock"></i> Подтверждение пароля</label>
+                <input type="password" id="confirm-password" placeholder="Повторите пароль" autocomplete="new-password">
+            </div>
+
+            <button class="btn btn-primary" onclick="register()">
+                <i class="fas fa-rocket"></i> Начать обучение!
+            </button>
+
+            <div class="register-benefits">
+                <h3><i class="fas fa-gift"></i> Что вы получите после регистрации:</h3>
+                <ul>
+                    <li><i class="fas fa-check-circle"></i> <strong>10 🪙 стартовых баллов</strong></li>
+                    <li><i class="fas fa-check-circle"></i> Сохранение прогресса обучения</li>
+                    <li><i class="fas fa-check-circle"></i> Доступ ко всем урокам</li>
+                    <li><i class="fas fa-check-circle"></i> Возможность зарабатывать баллы</li>
+                    <li><i class="fas fa-check-circle"></i> Участие в проектах</li>
+                </ul>
+            </div>
+
+            <div class="register-links">
+                <p>Уже есть аккаунт? <a href="/login">Войти</a></p>
+                <p><a href="/lesson/1">Продолжить как гость</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function showMessage(text, type = 'info') {
+            const messageEl = document.getElementById('message');
+            messageEl.textContent = text;
+            messageEl.className = 'message ' + type;
+            messageEl.style.display = 'block';
+            if (type === 'success') {
+                setTimeout(() => messageEl.style.display = 'none', 3000);
+            }
+        }
+
+        async function register() {
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
+            const confirmPassword = document.getElementById('confirm-password').value;
+
+            if (!username || !password || !confirmPassword) {
+                showMessage('Заполните все поля', 'error');
+                return;
+            }
+            if (username.length < 3) {
+                showMessage('Имя пользователя должно содержать минимум 3 символа', 'error');
+                return;
+            }
+            if (password.length < 6) {
+                showMessage('Пароль должен содержать минимум 6 символов', 'error');
+                return;
+            }
+            if (password !== confirmPassword) {
+                showMessage('Пароли не совпадают', 'error');
+                return;
+            }
+
+            const button = document.querySelector('.btn-primary');
+            const originalText = button.innerHTML;
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Регистрация...';
+            button.disabled = true;
+
+            try {
+                const response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const result = await response.json();
+                if (result.success) {
+                    showMessage(result.message, 'success');
+                    setTimeout(() => window.location.href = '/lesson/1', 1500);
+                } else {
+                    showMessage(result.error || 'Ошибка регистрации', 'error');
+                    button.innerHTML = originalText;
+                    button.disabled = false;
+                }
+            } catch (error) {
+                showMessage('Ошибка соединения с сервером', 'error');
+                button.innerHTML = originalText;
+                button.disabled = false;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('confirm-password').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') register();
+            });
+        });
+    </script>
+</body>
+</html>

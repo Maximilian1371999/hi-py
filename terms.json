@@ -1,0 +1,184 @@
+{
+  "print()": {
+    "name": "print()",
+    "description": "Функция для вывода данных в консоль",
+    "syntax": "print(*objects, sep=' ', end='\\n', file=sys.stdout, flush=False)",
+    "arguments": [
+      {"name": "objects", "description": "Один или несколько объектов для вывода, разделённых запятой"},
+      {"name": "sep", "description": "Разделитель между объектами (по умолчанию пробел)"},
+      {"name": "end", "description": "Символ в конце вывода (по умолчанию перевод строки)"}
+    ],
+    "examples": [
+      {"code": "print('Привет, мир!')", "output": "Привет, мир!"},
+      {"code": "print('a', 'b', 'c', sep='-')", "output": "a-b-c"},
+      {"code": "print('Hello', end='')", "output": "Hello (без перевода строки)"}
+    ]
+  },
+  "input()": {
+    "name": "input()",
+    "description": "Функция для получения ввода от пользователя с клавиатуры",
+    "syntax": "input(prompt='')",
+    "arguments": [
+      {"name": "prompt", "description": "Необязательная строка-приглашение, выводимая перед вводом"}
+    ],
+    "examples": [
+      {"code": "name = input('Введите имя: ')", "output": "Введите имя: [пользователь вводит]" },
+      {"code": "num = int(input('Число: '))", "output": "Преобразует введённую строку в число"}
+    ],
+    "note": "input() всегда возвращает строку. Для работы с числами используйте int() или float()"
+  },
+  "int()": {
+    "name": "int()",
+    "description": "Преобразует значение в целое число",
+    "syntax": "int(x=0, base=10)",
+    "arguments": [
+      {"name": "x", "description": "Значение для преобразования (строка, число или bytes)"},
+      {"name": "base", "description": "Система счисления (от 2 до 36), если x — строка"}
+    ],
+    "examples": [
+      {"code": "int('42')", "output": "42"},
+      {"code": "int(3.14)", "output": "3 (отбрасывает дробную часть)"},
+      {"code": "int('101', 2)", "output": "5 (двоичная → десятичная)"}
+    ]
+  },
+  "float()": {
+    "name": "float()",
+    "description": "Преобразует значение в число с плавающей точкой",
+    "syntax": "float(x=0.0)",
+    "arguments": [
+      {"name": "x", "description": "Значение для преобразования (строка или число)"}
+    ],
+    "examples": [
+      {"code": "float('3.14')", "output": "3.14"},
+      {"code": "float(5)", "output": "5.0"},
+      {"code": "float('1e-3')", "output": "0.001"}
+    ]
+  },
+  "str()": {
+    "name": "str()",
+    "description": "Преобразует значение в строку",
+    "syntax": "str(object='')",
+    "arguments": [
+      {"name": "object", "description": "Объект для преобразования в строку"}
+    ],
+    "examples": [
+      {"code": "str(42)", "output": "'42'"},
+      {"code": "str(True)", "output": "'True'"},
+      {"code": "str([1, 2, 3])", "output": "'[1, 2, 3]'"}
+    ]
+  },
+  "len()": {
+    "name": "len()",
+    "description": "Возвращает длину (количество элементов) объекта",
+    "syntax": "len(s)",
+    "arguments": [
+      {"name": "s", "description": "Последовательность или коллекция (строка, список, словарь и т.д.)"}
+    ],
+    "examples": [
+      {"code": "len('Python')", "output": "6"},
+      {"code": "len([1, 2, 3])", "output": "3"},
+      {"code": "len({'a': 1, 'b': 2})", "output": "2"}
+    ]
+  },
+  "range()": {
+    "name": "range()",
+    "description": "Генерирует последовательность чисел",
+    "syntax": "range(start, stop, step)",
+    "arguments": [
+      {"name": "start", "description": "Начальное значение (по умолчанию 0)"},
+      {"name": "stop", "description": "Конечное значение (не включается)"},
+      {"name": "step", "description": "Шаг (по умолчанию 1)"}
+    ],
+    "examples": [
+      {"code": "list(range(5))", "output": "[0, 1, 2, 3, 4]"},
+      {"code": "list(range(2, 7))", "output": "[2, 3, 4, 5, 6]"},
+      {"code": "list(range(0, 10, 2))", "output": "[0, 2, 4, 6, 8]"}
+    ]
+  },
+  "list()": {
+    "name": "list()",
+    "description": "Создаёт список или преобразует итерируемый объект в список",
+    "syntax": "list(iterable=())",
+    "arguments": [
+      {"name": "iterable", "description": "Итерируемый объект (строка, кортеж, range и т.д.)"}
+    ],
+    "examples": [
+      {"code": "list('abc')", "output": "['a', 'b', 'c']"},
+      {"code": "list(range(3))", "output": "[0, 1, 2]"},
+      {"code": "[]", "output": "Пустой список"}
+    ]
+  },
+  "dict()": {
+    "name": "dict()",
+    "description": "Создаёт словарь (key-value store)",
+    "syntax": "dict(**kwargs)",
+    "arguments": [
+      {"name": "kwargs", "description": "Пары ключ=значение или итерируемый объект с парами"}
+    ],
+    "examples": [
+      {"code": "dict(a=1, b=2)", "output": "{'a': 1, 'b': 2}"},
+      {"code": "dict([('x', 10), ('y', 20)])", "output": "{'x': 10, 'y': 20}"}
+    ]
+  },
+  "def": {
+    "name": "def",
+    "description": "Определяет функцию",
+    "syntax": "def function_name(parameters):\n    '''docstring'''\n    return value",
+    "arguments": [
+      {"name": "parameters", "description": "Аргументы функции (через запятую, могут иметь значения по умолчанию)"}
+    ],
+    "examples": [
+      {"code": "def greet(name):\n    return f'Привет, {name}!'", "output": "greet('Макс') → 'Привет, Макс!'"},
+      {"code": "def add(a, b):\n    return a + b", "output": "add(3, 5) → 8"}
+    ]
+  },
+  "return": {
+    "name": "return",
+    "description": "Завершает выполнение функции и возвращает значение",
+    "syntax": "return [expression]",
+    "arguments": [
+      {"name": "expression", "description": "Значение для возврата (если опущено, возвращает None)"}
+    ],
+    "examples": [
+      {"code": "def square(x):\n    return x * x", "output": "square(4) → 16"},
+      {"code": "def nothing():\n    return", "output": "nothing() → None"}
+    ]
+  },
+  "if": {
+    "name": "if/elif/else",
+    "description": "Условный оператор для ветвления программы",
+    "syntax": "if condition:\n    pass\nelif condition:\n    pass\nelse:\n    pass",
+    "arguments": [
+      {"name": "condition", "description": "Логическое выражение (True/False)"}
+    ],
+    "examples": [
+      {"code": "x = 10\nif x > 5:\n    print('Больше 5')\nelse:\n    print('Меньше или равно 5')", "output": "Больше 5"},
+      {"code": "if x > 0:\n    pass\nelif x == 0:\n    pass\nelse:\n    pass", "output": "Ветвление с тремя случаями"}
+    ]
+  },
+  "for": {
+    "name": "for",
+    "description": "Цикл для перебора элементов последовательности",
+    "syntax": "for variable in iterable:\n    pass",
+    "arguments": [
+      {"name": "variable", "description": "Переменная, в которую помещается каждый элемент"},
+      {"name": "iterable", "description": "Последовательность (список, строка, range и т.д.)"}
+    ],
+    "examples": [
+      {"code": "for i in range(3):\n    print(i)", "output": "0\\n1\\n2"},
+      {"code": "for ch in 'Hi':\n    print(ch)", "output": "H\\ni"}
+    ]
+  },
+  "while": {
+    "name": "while",
+    "description": "Цикл, выполняющийся пока условие истинно",
+    "syntax": "while condition:\n    pass\nelse:\n    pass",
+    "arguments": [
+      {"name": "condition", "description": "Логическое выражение — цикл выполняется пока True"}
+    ],
+    "examples": [
+      {"code": "i = 0\nwhile i < 3:\n    print(i)\n    i += 1", "output": "0\\n1\\n2"},
+      {"code": "while True:\n    break", "output": "Бесконечный цикл с break"}
+    ]
+  }
+}

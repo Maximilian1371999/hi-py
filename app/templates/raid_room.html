@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% block title %}Hi-Py: Рейд{% endblock %}
+{% block episode %}Рейдовая комната{% endblock %}
+{% block content %}
+<style>
+.raid-room { display: flex; gap: 20px; height: calc(100vh - 160px); min-height: 500px; }
+.raid-room-main { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.raid-room-sidebar { flex: 0 0 260px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.raid-room-header { display: flex; justify-content: space-between; align-items: center; }
+.raid-room-header h2 { font-size: 20px; color: var(--text-light); margin: 0; }
+.raid-room-status { font-size: 13px; padding: 4px 12px; border-radius: 20px; }
+.raid-room-status.waiting { background: rgba(255,193,7,0.15); color: #ffc107; }
+.raid-room-status.in_progress { background: rgba(33,150,243,0.15); color: #2196f3; }
+.raid-room-status.completed { background: rgba(0,230,118,0.15); color: #00e676; }
+.raid-code-editor { flex: 1; min-height: 200px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 16px; font-family: 'JetBrains Mono', 'Consolas', monospace; font-size: 14px; color: var(--text-light); resize: none; outline: none; line-height: 1.6; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.raid-code-editor:focus { border-color: var(--primary-main); }
+.raid-code-editor:disabled { opacity: 0.5; cursor: not-allowed; }
+.raid-controls { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.raid-inputs { flex: 1; min-width: 200px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-light); outline: none; }
+.raid-inputs:focus { border-color: var(--primary-main); }
+.raid-output { flex-basis: 100%; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 14px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-light); min-height: 60px; max-height: 200px; overflow-y: auto; white-space: pre-wrap; }
+.raid-output.success { border-color: #00e676; }
+.raid-output.error { border-color: #f44336; }
+.raid-participants { display: flex; flex-direction: column; gap: 8px; }
+.raid-participant { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,0.04); font-size: 14px; color: var(--text-light); }
+.raid-participant .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.raid-participant .status-dot.online { background: #00e676; box-shadow: 0 0 6px rgba(0,230,118,0.4); }
+.raid-participant .status-dot.offline { background: #666; }
+.raid-participant .crown { color: #f9d423; margin-left: auto; }
+.raid-invite-btn { margin-top: auto; }
+.raid-room-desc { font-size: 13px; color: var(--text-gray); line-height: 1.5; margin-bottom: 8px; }
+.raid-room-reqs { font-size: 13px; color: var(--text-gray); padding-left: 18px; }
+.raid-room-reqs li { margin-bottom: 4px; }
+.raid-code-editor::-webkit-scrollbar { width: 8px; height: 8px; }
+.raid-code-editor::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); border-radius: 4px; }
+.raid-code-editor::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+.raid-code-editor::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+.raid-output::-webkit-scrollbar { width: 6px; }
+.raid-output::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); border-radius: 4px; }
+.raid-output::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+.raid-output::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+</style>
+
+<div class="raid-room">
+  <div class="raid-room-main">
+    <div class="raid-room-header">
+      <h2 id="raid-room-title"><i class="fas fa-shield-halved"></i> Загрузка...</h2>
+      <span class="raid-room-status {{ room.status }}" id="raid-room-status">{{ room.status }}</span>
+    </div>
+    <textarea class="raid-code-editor" id="raid-code-editor" {% if not is_participant %}disabled{% endif %}>{{ room.code }}</textarea>
+    <div class="raid-controls">
+      <input class="raid-inputs" id="raid-code-inputs" placeholder="Входные данные (через запятую)" {% if not is_participant %}disabled{% endif %}>
+      <button class="btn btn-primary" id="raid-run-btn" onclick="raidRun()" {% if not is_participant %}disabled{% endif %}>
+        <i class="fas fa-play"></i> Запустить
+      </button>
+      <button class="btn btn-success" id="raid-submit-btn" onclick="raidSubmit()" {% if not is_participant %}disabled{% endif %}>
+        <i class="fas fa-check"></i> Отправить
+      </button>
+      <button class="btn btn-outline" onclick="leaveRaidRoom()"><i class="fas fa-sign-out-alt"></i> Выйти</button>
+    </div>
+    <div class="raid-output" id="raid-output"><span style="color:var(--text-gray);">Результат появится здесь...</span></div>
+  </div>
+  <div class="raid-room-sidebar">
+    <h3 style="font-size:16px;color:var(--text-light);margin:0 0 4px 0;"><i class="fas fa-users"></i> Участники</h3>
+    <div class="raid-participants" id="raid-participants"></div>
+    <button class="btn btn-sm btn-outline raid-invite-btn" onclick="inviteToRaid()" {% if not is_participant %}disabled{% endif %}>
+      <i class="fas fa-user-plus"></i> Пригласить
+    </button>
+    <hr style="border-color:rgba(255,255,255,0.1);margin:8px 0;">
+    <h3 style="font-size:14px;color:var(--text-light);margin:0 0 4px 0;">Требования</h3>
+    <ul class="raid-room-reqs" id="raid-room-reqs"></ul>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+const ROOM_ID = {{ room.id }};
+let socket = null;
+let currentCode = document.getElementById('raid-code-editor').value;
+let debounceTimer = null;
+let isParticipant = {{ 'true' if is_participant else 'false' }};
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadRaidRoom();
+  if (isParticipant) connectSocket();
+  if (typeof loadLessonsMenu === 'function') await loadLessonsMenu();
+  setupCodeEditor();
+});
+
+function setupCodeEditor() {
+  const editor = document.getElementById('raid-code-editor');
+  if (!editor) return;
+  editor.addEventListener('keydown', function(e) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const start = this.selectionStart;
+      const end = this.selectionEnd;
+      this.value = this.value.substring(0, start) + '    ' + this.value.substring(end);
+      this.selectionStart = this.selectionEnd = start + 4;
+      onCodeChange();
+    }
+  });
+  editor.addEventListener('input', onCodeChange);
+}
+
+function onCodeChange() {
+  const editor = document.getElementById('raid-code-editor');
+  currentCode = editor.value;
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    if (socket && socket.connected) {
+      socket.emit('raid_code_update', {room_id: ROOM_ID, code: currentCode, user_id: {{ current_user.id }}});
+    }
+  }, 300);
+}
+
+function connectSocket() {
+  socket = io();
+  socket.on('connect', () => {
+    socket.emit('join_raid_room', {room_id: ROOM_ID});
+  });
+  socket.on('raid_code_update', (data) => {
+    const editor = document.getElementById('raid-code-editor');
+    if (editor && data.user_id !== {{ current_user.id }}) {
+      editor.value = data.code;
+      currentCode = data.code;
+    }
+  });
+  socket.on('disconnect', () => {});
+}
+
+async function loadRaidRoom() {
+  try {
+    const resp = await fetch(`/api/raids/room/${ROOM_ID}`);
+    const data = await resp.json();
+    if (!data.success) return;
+    const room = data.room;
+    document.getElementById('raid-room-title').innerHTML = `<i class="fas fa-shield-halved"></i> ${escapeHtml(room.task ? room.task.title : room.raid_id)}`;
+    document.getElementById('raid-room-status').textContent = room.status;
+    document.getElementById('raid-room-status').className = 'raid-room-status ' + room.status;
+    const editor = document.getElementById('raid-code-editor');
+    if (editor && room.code) {
+      editor.value = room.code;
+      currentCode = room.code;
+    }
+    const reqsList = document.getElementById('raid-room-reqs');
+    if (room.task && room.task.requirements) {
+      reqsList.innerHTML = room.task.requirements.map(r => `<li>${escapeHtml(r)}</li>`).join('');
+    }
+    renderParticipants(data.participants, room.owner_id);
+  } catch(e) { console.error(e); }
+}
+
+function renderParticipants(participants, ownerId) {
+  const container = document.getElementById('raid-participants');
+  container.innerHTML = (participants || []).map(p => `
+    <div class="raid-participant">
+      <span class="status-dot online"></span>
+      <span>${escapeHtml(p.username)}</span>
+      ${p.id === ownerId ? '<span class="crown"><i class="fas fa-crown"></i></span>' : ''}
+    </div>
+  `).join('');
+}
+
+async function raidRun() {
+  const code = document.getElementById('raid-code-editor').value;
+  const inputsStr = document.getElementById('raid-code-inputs').value.trim();
+  const inputs = inputsStr ? inputsStr.split(',').map(s => s.trim()).filter(s => s) : [];
+  const outputEl = document.getElementById('raid-output');
+  outputEl.className = 'raid-output';
+  outputEl.textContent = 'Выполнение...';
+  try {
+    const resp = await fetch('/api/run_code', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({code, inputs})
+    });
+    const result = await resp.json();
+    if (result.success) {
+      outputEl.textContent = result.output || 'Код выполнен успешно (нет вывода)';
+    } else {
+      outputEl.textContent = result.error || 'Ошибка выполнения';
+      outputEl.className = 'raid-output error';
+    }
+  } catch(e) {
+    outputEl.textContent = 'Ошибка соединения';
+    outputEl.className = 'raid-output error';
+  }
+}
+
+async function raidSubmit() {
+  const code = document.getElementById('raid-code-editor').value;
+  const outputEl = document.getElementById('raid-output');
+  outputEl.className = 'raid-output';
+  outputEl.textContent = 'Проверка тестов...';
+  try {
+    const resp = await fetch('/api/raids/submit', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_id: ROOM_ID, code})
+    });
+    const result = await resp.json();
+    if (result.all_passed) {
+      outputEl.textContent = '✅ ' + (result.message || 'Все тесты пройдены!');
+      outputEl.className = 'raid-output success';
+      document.getElementById('raid-code-editor').disabled = true;
+      document.getElementById('raid-run-btn').disabled = true;
+      document.getElementById('raid-submit-btn').disabled = true;
+      document.getElementById('raid-room-status').textContent = 'completed';
+      document.getElementById('raid-room-status').className = 'raid-room-status completed';
+      showNotification('Рейд завершён! Все участники получают награду!', 'success');
+    } else {
+      let report = (result.results || []).map((r, i) =>
+        `Тест ${i+1}: ${r.passed ? '✅' : '❌'} (вход: ${r.inputs || '-'}, ожидалось: ${r.expected || '-'}, получено: ${r.actual || '-'})`
+      ).join('\n');
+      outputEl.textContent = report || (result.message || 'Некоторые тесты не пройдены');
+      outputEl.className = 'raid-output error';
+    }
+  } catch(e) {
+    outputEl.textContent = 'Ошибка соединения';
+    outputEl.className = 'raid-output error';
+  }
+}
+
+async function inviteToRaid() {
+  try {
+    const resp = await fetch('/api/friends');
+    const data = await resp.json();
+    if (!data.success || !data.friends || data.friends.length === 0) {
+      showNotification('Нет друзей для приглашения', 'info');
+      return;
+    }
+    const eligible = data.friends.filter(f => (f.total_rating || 0) >= 1000);
+    if (eligible.length === 0) {
+      showNotification('Нет друзей с рейтингом 1000+ для приглашения', 'info');
+      return;
+    }
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay active';
+    overlay.id = 'raid-dynamic-modal';
+    overlay.onclick = function(e) { if (e.target === this) overlay.remove(); };
+    let html = '<div class="modal-content" style="max-width:400px;"><div class="modal-header"><span>Пригласить в рейд</span><button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()"><i class="fas fa-times"></i></button></div><div class="modal-body">';
+    html += '<p style="color:var(--text-gray);font-size:14px;margin-bottom:12px;">Выберите друзей:</p>';
+    eligible.forEach(f => {
+      html += `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer;">
+        <input type="checkbox" class="raid-room-invite-cb" value="${f.id}">
+        <span>${escapeHtml(f.username)} <span style="color:var(--text-gray);font-size:12px;">⭐${f.total_rating || 0}</span></span>
+      </label>`;
+    });
+    html += `<button class="btn btn-primary" onclick="confirmRoomInvite()" style="width:100%;margin-top:12px;"><i class="fas fa-paper-plane"></i> Пригласить</button>`;
+    html += '</div></div>';
+    overlay.innerHTML = html;
+    document.body.appendChild(overlay);
+  } catch(e) {
+    showNotification('Ошибка загрузки друзей', 'error');
+  }
+}
+
+async function confirmRoomInvite() {
+  const checkboxes = document.querySelectorAll('.raid-room-invite-cb:checked');
+  const inviteIds = Array.from(checkboxes).map(cb => parseInt(cb.value));
+  if (inviteIds.length === 0) { showNotification('Выберите друзей', 'info'); return; }
+  try {
+    const resp = await fetch('/api/raids/invite', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_id: ROOM_ID, invite_ids: inviteIds})
+    });
+    const result = await resp.json();
+    if (result.success) {
+      showNotification('Приглашения отправлены', 'success');
+      const overlay = document.getElementById('raid-dynamic-modal');
+      if (overlay) overlay.remove();
+    } else {
+      showNotification(result.error || 'Ошибка', 'error');
+    }
+  } catch(e) {
+    showNotification('Ошибка соединения', 'error');
+  }
+}
+
+function saveCodeNow() {
+  const code = document.getElementById('raid-code-editor').value;
+  fetch('/api/raids/update_code', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({room_id: ROOM_ID, code})
+  }).catch(() => {});
+}
+
+async function leaveRaidRoom() {
+  if (!confirm('Выйти из комнаты?')) return;
+  saveCodeNow();
+  try {
+    await fetch('/api/raids/leave_room', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_id: ROOM_ID})
+    });
+    if (socket) socket.disconnect();
+    window.location.href = '/raids';
+  } catch(e) {
+    showNotification('Ошибка', 'error');
+  }
+}
+
+window.addEventListener('beforeunload', function() {
+  saveCodeNow();
+  if (socket) socket.disconnect();
+});
+
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+</script>
+{% endblock %}

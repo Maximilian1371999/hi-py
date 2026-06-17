@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Hi-Py: Космическое обучение Python{% endblock %}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+<!-- Боковое меню (выезжает) -->
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="sidebar" id="sidebar">
+    <div class="sidebar-header-fixed">
+        <div class="logo">
+            <i class="fas fa-rocket"></i>
+            <span>Hi-Py</span>
+        </div>
+        <div class="sidebar-subtitle">
+            Космическое обучение Python<br>
+            <span class="episode-name" id="episode-text">{% block episode %}{% endblock %}</span>
+            {% if current_user.is_authenticated and current_user.username == 'test' %}
+                <button class="edit-task-title-btn edit-episode-title-btn" id="edit-episode-btn"><i class="fas fa-pencil-alt"></i></button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="sidebar-lessons-scrollable">
+        <div class="category-tabs" id="category-tabs"></div>
+        <div id="sidebar-lessons-container"></div>
+    </div>
+
+    <div class="sidebar-footer-fixed">
+        <div class="progress-container">
+            <div class="progress-header">
+                <span>Прогресс урока:</span>
+                <span id="lesson-progress">0%</span>
+            </div>
+            <div class="progress-bar">
+                <div id="progress-bar-fill"></div>
+            </div>
+            <div class="progress-footer">
+                <span>Заданий выполнено: <span id="completed-tasks">0</span>/<span id="total-tasks">0</span></span>
+                <span>+<span id="potential-points">0</span> 🪙</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Основной контент -->
+<main class="main-content" id="main-content">
+    <div class="top-bar">
+        <div class="top-bar-left">
+            <button class="menu-toggle-btn" id="sidebar-toggle-btn">
+                <i class="fas fa-rocket"></i>
+            </button>
+            <div class="stats">
+                <div class="stat-item">
+                    <span class="stat-label">Баланс:</span>
+                    <span class="stat-value">
+                        <span id="points">{% if current_user.is_authenticated %}{{ current_user.points }}{% else %}0{% endif %}</span> 🪙
+                    </span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Рейтинг:</span>
+                    <span class="stat-value">
+                        <span id="rating-points-top">{% if current_user.is_authenticated %}{{ current_user.total_rating }}{% else %}0{% endif %}</span> 🏆
+                    </span>
+                </div>
+            </div>
+            <div class="top-progress-strip">
+                <div class="top-progress-bar-full">
+                    <div id="top-progress-bar-fill"></div>
+                </div>
+                <span id="top-lesson-progress">0%</span>
+            </div>
+        </div>
+        <div class="auth-section">
+            {% if current_user.is_authenticated %}
+                <button class="btn btn-icon" id="rating-btn" title="Рейтинг"><i class="fas fa-trophy"></i> Рейтинг</button>
+                <button class="btn btn-icon" id="friends-btn" title="Друзья"><i class="fas fa-user-friends"></i> Друзья <span id="friend-request-badge" class="friend-badge-num" style="display:none"></span></button>
+                <button class="btn btn-icon" id="reports-btn" title="Репорты" style="display:none;"><i class="fas fa-flag"></i> Репорты <span id="reports-badge" class="friend-badge-num" style="display:none;"></span></button>
+                <div class="profile-trigger" id="profile-trigger">
+                    <img src="{{ current_user.get_avatar_url() }}" alt="avatar" class="avatar-mini" id="avatar-preview-header">
+                    <span class="username" id="username-display">{{ current_user.username }}</span>
+                </div>
+                <button class="btn btn-outline" id="logout-btn">Выход</button>
+            {% else %}
+                <div class="username" id="username-display">Гость</div>
+                <button class="btn btn-outline" id="login-btn">Вход</button>
+                <button class="btn btn-primary" id="register-btn">Регистрация</button>
+            {% endif %}
+        </div>
+    </div>
+
+    {% block content %}{% endblock %}
+</main>
+<div class="modal" id="notification-modal">
+    <div class="modal-content">
+        <h3 id="notification-title" class="modal-title">Уведомление</h3>
+        <button class="close-modal" onclick="closeModal('notification-modal')">&times;</button>
+        <div class="modal-body">
+            <div id="notification-text"></div>
+            <button class="btn btn-primary" onclick="closeModal('notification-modal')">Понятно</button>
+        </div>
+    </div>
+</div>
+<div class="modal" id="profile-modal">
+    <div class="modal-content" style="max-width: 500px;">
+        <h3 class="modal-title"><i class="fas fa-user-circle"></i> Мой профиль</h3>
+        <button class="close-modal" onclick="closeModal('profile-modal')">&times;</button>
+        <div class="modal-body profile-modal-body">
+            <div class="profile-avatar-section">
+                <img id="profile-avatar" src="" alt="avatar">
+                <label for="avatar-upload" class="btn btn-outline avatar-btn">
+                    <i class="fas fa-camera"></i> Сменить аватар
+                </label>
+                <input type="file" id="avatar-upload" accept="image/*" style="display: none;">
+                <div id="avatar-message" class="message small" style="display: none; margin-top: 10px;"></div>
+            </div>
+            <div class="profile-field">
+                <label><i class="fas fa-user"></i> Имя пользователя</label>
+                <input type="text" id="profile-username" class="form-control" placeholder="Новое имя">
+            </div>
+            <div class="profile-field">
+                <label><i class="fas fa-lock"></i> Новый пароль</label>
+                <input type="password" id="profile-password" class="form-control" placeholder="Оставьте пустым">
+            </div>
+            <div class="profile-field">
+                <label><i class="fas fa-lock"></i> Подтверждение пароля</label>
+                <input type="password" id="profile-confirm-password" class="form-control" placeholder="Повторите пароль">
+            </div>
+            <div style="text-align:center;margin:16px 0;">
+                <button class="btn btn-outline" id="profile-achievements-btn" style="width:100%;"><i class="fas fa-trophy"></i> Достижения</button>
+            </div>
+            <div id="profile-message" class="message" style="display: none;"></div>
+            <button class="btn btn-primary profile-save-btn" id="save-profile-btn">Сохранить изменения</button>
+        </div>
+    </div>
+</div>
+<div class="modal" id="friends-modal">
+    <div class="modal-content" style="max-width: 650px; min-height: 500px;">
+        <h3 class="modal-title"><i class="fas fa-user-friends"></i> Друзья</h3>
+        <button class="close-modal" onclick="closeModal('friends-modal')">&times;</button>
+        <div class="modal-body">
+            <div class="friends-tabs">
+                <button class="friends-tab active" data-tab="friends-list">Мои друзья</button>
+                <button class="friends-tab" data-tab="requests-list">Запросы</button>
+                <button class="friends-tab" data-tab="search-users">Поиск</button>
+                <button class="friends-tab" data-tab="invitations-list"><i class="fas fa-shield-halved"></i> Приглашения</button>
+            </div>
+            <div id="friends-tab-content" class="friends-tab-content"></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="term-modal">
+    <div class="modal-content" style="max-width: 600px;">
+        <h3 class="modal-title" id="term-modal-title"><i class="fas fa-code"></i> <span id="term-name"></span></h3>
+        <button class="close-modal" onclick="closeModal('term-modal')">&times;</button>
+        <div class="modal-body" id="term-modal-body"></div>
+    </div>
+</div>
+
+<div class="modal" id="lesson-complete-modal">
+    <div class="modal-content" style="max-width: 480px; text-align: center;">
+        <h3 class="modal-title" style="font-size: 28px;">🎉 Поздравляем!</h3>
+        <button class="close-modal" onclick="closeModal('lesson-complete-modal')">&times;</button>
+        <div class="modal-body">
+            <div style="font-size: 60px; margin: 20px 0;">🏆</div>
+            <p style="font-size: 18px; color: var(--text-gray); margin-bottom: 20px;">Вы идеально прошли данный урок!<br>Так держать!</p>
+            <button class="btn btn-primary" onclick="closeModal('lesson-complete-modal')" style="font-size: 16px; padding: 12px 40px;">Отлично!</button>
+            <button class="btn btn-outline" onclick="closeModal('lesson-complete-modal'); openModal('chat-modal'); loadChatMessages(window.CURRENT_LESSON_ID);" style="font-size: 15px; padding: 10px 30px; margin-top: 10px;">
+                <i class="fas fa-star"></i> ✨ Чат отличников
+            </button>
+
+        </div>
+    </div>
+</div>
+<div class="modal" id="achievements-modal">
+    <div class="modal-content" style="max-width: 700px; min-height: 400px;">
+        <h3 class="modal-title"><i class="fas fa-trophy"></i> Достижения</h3>
+        <button class="close-modal" onclick="closeModal('achievements-modal')">&times;</button>
+        <div class="modal-body" id="achievements-modal-body">
+            <div id="achievements-list" class="achievements-grid"></div>
+        </div>
+    </div>
+</div>
+<div class="modal" id="reports-modal">
+    <div class="modal-content" style="max-width: 700px; min-height: 400px;">
+        <h3 class="modal-title"><i class="fas fa-flag"></i> Жалобы</h3>
+        <button class="close-modal" onclick="closeModal('reports-modal')">&times;</button>
+        <div class="modal-body" id="reports-modal-body">
+            <div id="reports-list"></div>
+        </div>
+    </div>
+</div>
+<div class="modal" id="convert-modal">
+    <div class="modal-content" style="max-width: 450px;">
+        <h3 class="modal-title"><i class="fas fa-exchange-alt"></i> Конвертация в рейтинг</h3>
+        <button class="close-modal" onclick="closeModal('convert-modal')">&times;</button>
+        <div class="modal-body" style="text-align: center;">
+            <p style="margin-bottom: 10px;">Курс: 1 🪙 = 10 рейтинга</p>
+            <p style="font-size: 13px; color: var(--text-gray); margin-bottom: 20px;">Ваш баланс: <span id="convert-balance">0</span> 🪙</p>
+            <input type="range" id="convert-slider" min="0" max="0" value="0" style="width: 100%;">
+            <div style="display: flex; justify-content: space-between; margin: 10px 0;">
+                <span id="convert-coins-label">0 🪙</span>
+                <span>→</span>
+                <span id="convert-rating-label">0 рейтинга</span>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button class="btn btn-outline" onclick="closeModal('convert-modal')" style="flex:1;">Отмена</button>
+                <button class="btn btn-primary" id="convert-confirm-btn" style="flex:1;">Конвертировать</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="ach-edit-modal">
+    <div class="modal-content" style="max-width: 500px;">
+        <h3 class="modal-title" id="ach-edit-title"><i class="fas fa-pencil-alt"></i> Редактировать достижение</h3>
+        <button class="close-modal" onclick="closeModal('ach-edit-modal')">&times;</button>
+        <div class="modal-body">
+            <div class="profile-field">
+                <label>Название</label>
+                <input type="text" id="ach-edit-name" class="form-control" placeholder="Название">
+            </div>
+            <div class="profile-field">
+                <label>Описание</label>
+                <input type="text" id="ach-edit-desc" class="form-control" placeholder="Описание">
+            </div>
+            <div class="profile-field">
+                <label>Иконка (FontAwesome, например fas fa-star)</label>
+                <input type="text" id="ach-edit-icon" class="form-control" placeholder="fas fa-star">
+            </div>
+            <div class="profile-field">
+                <label>Тип условия</label>
+                <select id="ach-edit-cond-type" class="form-control">
+                    <option value="lesson_complete_100">Урок на 100%</option>
+                    <option value="lessons_completed">Уроков пройдено</option>
+                    <option value="olympiad_solved">Олимпиад решено</option>
+                    <option value="raids_solved">Рейдов пройдено</option>
+                    <option value="rating">Рейтинг</option>
+                    <option value="coins">Монеты</option>
+                    <option value="tasks_done">Заданий выполнено</option>
+                </select>
+            </div>
+            <div class="profile-field">
+                <label>Значение условия</label>
+                <input type="text" id="ach-edit-cond-value" class="form-control" placeholder="1">
+            </div>
+            <div class="profile-field">
+                <label>Награда (монеты)</label>
+                <input type="number" id="ach-edit-reward" class="form-control" placeholder="50">
+            </div>
+            <div id="ach-edit-message" class="message" style="display:none;"></div>
+            <div style="display:flex;gap:10px;margin-top:16px;">
+                <button class="btn btn-outline" onclick="closeModal('ach-edit-modal')" style="flex:1;">Отмена</button>
+                <button class="btn btn-primary" id="ach-edit-confirm" style="flex:1;">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="ach-delete-modal">
+    <div class="modal-content" style="max-width: 400px;">
+        <h3 class="modal-title"><i class="fas fa-trash"></i> Удалить достижение</h3>
+        <button class="close-modal" onclick="closeModal('ach-delete-modal')">&times;</button>
+        <div class="modal-body" style="text-align:center;">
+            <p id="ach-delete-text" style="margin:20px 0;font-size:16px;">Вы уверены, что хотите удалить это достижение?</p>
+            <div style="display:flex;gap:10px;">
+                <button class="btn btn-outline" onclick="closeModal('ach-delete-modal')" style="flex:1;">Отмена</button>
+                <button class="btn btn-danger" id="ach-delete-confirm" style="flex:1;">Удалить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="rating-modal">
+    <div class="modal-content" style="max-width: 600px; min-height: 400px;">
+        <h3 class="modal-title"><i class="fas fa-trophy"></i> Рейтинг</h3>
+        <button class="close-modal" onclick="closeModal('rating-modal')">&times;</button>
+        <div class="modal-body" id="rating-modal-body">
+            <div style="text-align:right;margin-bottom:10px;">
+                <button class="btn btn-sm btn-primary" id="rating-open-convert-btn">Конвертировать 🪙 → ⭐</button>
+            </div>
+            <div class="rating-list" id="rating-list-container"></div>
+        </div>
+    </div>
+</div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script>
+        // Глобальные переменные
+        let currentUser = {% if current_user.is_authenticated %}{
+            id: {{ current_user.id }},
+            username: "{{ current_user.username }}",
+            points: {{ current_user.points }},
+            is_authenticated: true
+        }{% else %}null{% endif %};
+
+        // ---------- Вспомогательные функции ----------
+        window.escapeHtml = function(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        };
+
+        // ---------- Функции модалок (глобальные) ----------
+        window.openModal = function(id) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'flex';
+        };
+        window.closeModal = function(id) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        };
+        window.showNotification = function(text, type = 'info') {
+            const modal = document.getElementById('notification-modal');
+            if (!modal) {
+                console.error('Notification modal not found');
+                alert(text);
+                return;
+            }
+            const title = document.getElementById('notification-title');
+            const msg = document.getElementById('notification-text');
+            if (!title || !msg) return;
+            msg.textContent = text;
+            if (type === 'success') {
+                title.textContent = 'Успех!';
+                title.style.color = 'var(--success-color)';
+            } else if (type === 'error') {
+                title.textContent = 'Ошибка!';
+                title.style.color = 'var(--error-color)';
+            } else {
+                title.textContent = 'Информация';
+                title.style.color = 'var(--primary-light)';
+            }
+            modal.style.display = 'flex';
+        };
+
+        // ---------- Боковое меню (выезжающее) ----------
+        document.addEventListener('DOMContentLoaded', function() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            const toggleBtn = document.getElementById('sidebar-toggle-btn');
+
+            function openSidebar() {
+                sidebar.classList.add('active');
+                overlay.classList.add('active');
+                toggleBtn.style.display = 'none';    // скрыть ракету
+                document.body.style.overflow = 'hidden';
+            }
+            function closeSidebar() {
+                sidebar.classList.remove('active');
+                overlay.classList.remove('active');
+                toggleBtn.style.display = 'flex';    // показать ракету
+                document.body.style.overflow = '';
+            }
+            toggleBtn.addEventListener('click', openSidebar);
+            overlay.addEventListener('click', closeSidebar);
+            // Закрытие при клике на ссылку в меню (если нужно)
+            document.addEventListener('click', function(e) {
+                if (e.target.closest('.menu-item') && sidebar.classList.contains('active')) {
+                    closeSidebar();
+                }
+            });
+        });
+
+        const categoryMeta = {
+            basics: { name: 'Основы Python', icon: 'fas fa-graduation-cap', emoji: '🚀' },
+            structures: { name: 'Структуры данных', icon: 'fas fa-layer-group', emoji: '🧱' },
+            functions: { name: 'Функции и модули', icon: 'fas fa-cogs', emoji: '⚙️' },
+            oop: { name: 'ООП в Python', icon: 'fas fa-object-group', emoji: '🧠' },
+            projects: { name: 'Проекты', icon: 'fas fa-space-shuttle', emoji: '🌌' }
+        };
+
+        // ---------- Загрузка меню уроков (список, цены, покупка) ----------
+        async function loadLessonsMenu() {
+            if (!currentUser) return;
+            try {
+                const resp = await fetch('/api/lessons_menu');
+                const data = await resp.json();
+                if (!data.success) return;
+
+                const lessons = data.lessons;
+                // Группируем по категориям
+                const grouped = {};
+                lessons.forEach(lesson => {
+                    const cat = lesson.category || 'basics';
+                    if (!grouped[cat]) grouped[cat] = [];
+                    grouped[cat].push(lesson);
+                });
+
+                const tabsContainer = document.getElementById('category-tabs');
+                const container = document.getElementById('sidebar-lessons-container');
+                if (!tabsContainer || !container) return;
+                tabsContainer.innerHTML = '';
+                container.innerHTML = '';
+
+                // Сортируем категории в нужном порядке
+                const order = ['basics', 'structures', 'functions', 'oop', 'projects'];
+                const availableCategories = order.filter(cat => grouped[cat]);
+                const currentLesson = lessons.find(lesson => lesson.id == String(window.CURRENT_LESSON_ID));
+                const activeCategory = currentLesson?.category || availableCategories[0] || Object.keys(grouped)[0];
+
+                const setActiveCategory = (category) => {
+                    document.querySelectorAll('.category-tab').forEach(tab => {
+                        tab.classList.toggle('active', tab.dataset.category === category);
+                    });
+                    document.querySelectorAll('.category-section').forEach(section => {
+                        section.style.display = section.dataset.category === category ? '' : 'none';
+                    });
+                };
+
+                availableCategories.forEach(cat => {
+                    const meta = categoryMeta[cat] || { name: cat, icon: 'fas fa-folder', emoji: '📚' };
+                    const tab = document.createElement('button');
+                    tab.type = 'button';
+                    tab.className = 'category-tab';
+                    tab.dataset.category = cat;
+                    tab.innerHTML = `<i class="${meta.icon}"></i> ${meta.name}`;
+                    tab.addEventListener('click', () => setActiveCategory(cat));
+                    tabsContainer.appendChild(tab);
+                });
+                // Olympiad button
+                const olympTab = document.createElement('button');
+                olympTab.type = 'button';
+                olympTab.className = 'category-tab olympiad-tab';
+                olympTab.innerHTML = '<i class="fas fa-trophy"></i> Олимпиада';
+                olympTab.addEventListener('click', () => {
+                    {% if current_user.is_authenticated %}
+                    const rating = parseInt(document.getElementById('rating-points-top')?.textContent || '0');
+                    if (rating < 500) {
+                        const needed = 500 - rating;
+                        showNotification(`Для доступа к олимпиаде необходимо ещё ${needed} ⭐ рейтинга. Ваш рейтинг: ${rating} ⭐`);
+                        return;
+                    }
+                    window.location.href = '/olymp';
+                    {% else %}
+                    showNotification('Для доступа к олимпиаде необходимо войти в систему');
+                    {% endif %}
+                });
+                tabsContainer.appendChild(olympTab);
+                // Raids button
+                const raidsTab = document.createElement('button');
+                raidsTab.type = 'button';
+                raidsTab.className = 'category-tab olympiad-tab';
+                raidsTab.innerHTML = '<i class="fas fa-shield-halved"></i> Рейды';
+                raidsTab.addEventListener('click', () => {
+                    {% if current_user.is_authenticated %}
+                    const rating = parseInt(document.getElementById('rating-points-top')?.textContent || '0');
+                    if (rating < 1000) {
+                        const needed = 1000 - rating;
+                        showNotification(`Для доступа к рейдам необходимо ещё ${needed} ⭐ рейтинга. Ваш рейтинг: ${rating} ⭐`);
+                        return;
+                    }
+                    window.location.href = '/raids';
+                    {% else %}
+                    showNotification('Для доступа необходимо войти в систему');
+                    {% endif %}
+                });
+                tabsContainer.appendChild(raidsTab);
+
+                for (const cat of availableCategories) {
+                    const meta = categoryMeta[cat] || { name: cat, icon: 'fas fa-folder', emoji: '📚' };
+                    const section = document.createElement('div');
+                    section.className = 'category-section';
+                    section.dataset.category = cat;
+                    section.style.display = cat === activeCategory ? '' : 'none';
+
+                    const itemsDiv = document.createElement('div');
+                    itemsDiv.className = 'menu-items';
+                    itemsDiv.id = `menu-${cat}`;
+
+                    grouped[cat].forEach(lesson => {
+                        const isCurrent = (lesson.id == window.CURRENT_LESSON_ID);
+                        const purchased = lesson.is_purchased;
+                        const isAdmin = currentUser && currentUser.username === 'test';
+                        const episodeName = lesson.episode || '';
+                        const progress = lesson.progress || 0;
+                        const isLegendary = progress >= 120;
+
+                        const item = document.createElement('div');
+                        let itemClass = `menu-item ${isCurrent ? 'active' : ''}`;
+                        if (isLegendary) itemClass += ' legendary';
+                        item.className = itemClass;
+                        if (episodeName) {
+                            const episodeLine = document.createElement('div');
+                            episodeLine.className = 'menu-episode';
+                            episodeLine.innerHTML = `<span class="episode-text">${episodeName}</span>`;
+                            if (isAdmin) {
+                                const editEpBtn = document.createElement('button');
+                                editEpBtn.className = 'edit-menu-episode-btn';
+                                editEpBtn.innerHTML = '<i class="fas fa-pencil-alt"></i>';
+                                editEpBtn.title = 'Редактировать эпизод';
+                                editEpBtn.addEventListener('click', (e) => {
+                                    e.stopPropagation();
+                                    const newEpisode = prompt('Название эпизода:', episodeName);
+                                    if (newEpisode && newEpisode.trim() && newEpisode.trim() !== episodeName) {
+                                        fetch('/api/update_task', {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ lesson_id: lesson.id, field: 'episode', new_value: newEpisode.trim() })
+                                        })
+                                        .then(r => r.json())
+                                        .then(data => {
+                                            if (data.success) {
+                                                episodeLine.querySelector('.episode-text').textContent = data.new_value;
+                                                lesson.episode = data.new_value;
+                                                showNotification('Эпизод обновлён', 'success');
+                                            } else {
+                                                showNotification(data.error, 'error');
+                                            }
+                                        })
+                                        .catch(() => showNotification('Ошибка соединения', 'error'));
+                                    }
+                                });
+                                episodeLine.appendChild(editEpBtn);
+                            }
+                            item.appendChild(episodeLine);
+                        }
+                        const link = document.createElement('a');
+                        link.href = purchased ? `/lesson/${lesson.id}` : '#';
+                        const progressColor = isLegendary ? 'color:#f9d423' : (progress >= 100 ? 'color:#f9d423' : '');
+                        const progressIcon = isLegendary ? '&#9889;' : '';
+                        link.innerHTML = `
+                            <i class="fas fa-${purchased ? 'keyboard' : 'lock'}"></i>
+                            <span>
+                                <span class="lesson-emoji">${lesson.emoji || meta.emoji}</span>
+                                ${lesson.title}
+                            </span>
+                            <span class="menu-progress" style="font-size:11px;${progressColor}">${progressIcon} ${Math.round(progress)}%</span>
+                            ${!purchased && lesson.id != '1' ?
+                                `<span class="menu-price"><i class="fas fa-coins"></i> ${lesson.price}</span>` :
+                                (isCurrent ? `<span class="menu-current"><i class="fas fa-play-circle"></i></span>` : '')
+                            }
+                        `;
+                        item.appendChild(link);
+                        item.addEventListener('click', (e) => {
+                            if (e.target.closest('.edit-menu-episode-btn')) return;
+                            if (purchased) {
+                                window.location.href = `/lesson/${lesson.id}`;
+                            } else {
+                                showPurchasePopup(lesson.id, lesson.title, lesson.price);
+                            }
+                        });
+                        // Add mini progress bar
+                        if (purchased) {
+                            const bar = document.createElement('div');
+                            bar.className = 'menu-progress-bar';
+                            let barColor = 'var(--primary-color)';
+                            if (isLegendary) barColor = 'linear-gradient(90deg, #f9d423, #ff4e50)';
+                            else if (progress >= 100) barColor = '#f9d423';
+                            bar.innerHTML = '<div class="menu-progress-fill" style="width:' + Math.min(progress, 120) + '%;background:' + barColor + ';"></div>';
+                            item.appendChild(bar);
+                        }
+                        itemsDiv.appendChild(item);
+                    });
+
+                    section.appendChild(itemsDiv);
+                    container.appendChild(section);
+                }
+
+                setActiveCategory(activeCategory);
+
+            } catch(e) { console.error(e); }
+        }
+
+        // Покупка урока (всплывающее окно)
+        window.showPurchasePopup = function(lessonId, title, price) {
+            const existing = document.getElementById('purchase-popup');
+            if (existing) existing.remove();
+            const popupHtml = `
+                <div class="modal" id="purchase-popup" style="display: flex;">
+                    <div class="modal-content">
+                        <h3 class="modal-title"><i class="fas fa-shopping-cart"></i> Купить урок</h3>
+                        <button class="close-modal" onclick="closePurchasePopup()">&times;</button>
+                        <div class="modal-body">
+                            <p>Купить "${title}" за ${price} 🪙?</p>
+                            <div style="margin:20px 0; padding:15px; background:rgba(58,4,112,0.2); border-radius:10px;">
+                                Ваш баланс: <span id="user-balance-value">${currentUser ? currentUser.points : 0}</span> 🪙
+                            </div>
+                            <div style="display:flex; gap:10px;">
+                                <button class="btn btn-outline" onclick="closePurchasePopup()" style="flex:1;">Отмена</button>
+                                <button class="btn btn-primary" onclick="purchaseLesson('${lessonId}')" style="flex:1;">Купить</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            document.body.insertAdjacentHTML('beforeend', popupHtml);
+        };
+        window.closePurchasePopup = function() {
+            const popup = document.getElementById('purchase-popup');
+            if (popup) popup.remove();
+        };
+        window.purchaseLesson = async function(lessonId) {
+            try {
+                const resp = await fetch('/api/purchase_lesson', {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({lesson_id: lessonId})
+                });
+                const res = await resp.json();
+                if (res.success) {
+                    showNotification(res.message, 'success');
+                    closePurchasePopup();
+                    if (currentUser) currentUser.points = res.remaining_points;
+                    document.getElementById('points').textContent = res.remaining_points;
+                    await loadLessonsMenu();
+                    setTimeout(() => window.location.href = `/lesson/${lessonId}`, 1500);
+                } else {
+                    closePurchasePopup();
+                    setTimeout(() => showNotification(res.error, 'error'), 100);
+                }
+            } catch(e) { showNotification('Ошибка соединения', 'error'); }
+        };
+
+        // Профиль (аватар, смена данных)
+        if (currentUser) {
+            const profileTrigger = document.getElementById('profile-trigger');
+            if (profileTrigger) {
+                profileTrigger.addEventListener('click', async () => {
+                    try {
+                        const response = await fetch('/api/get_profile');
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        const data = await response.json();
+                        if (data.success) {
+                            const usernameField = document.getElementById('profile-username');
+                            if (usernameField) usernameField.value = data.username;
+                            else console.error('profile-username not found');
+                            document.getElementById('profile-avatar').src = data.avatar_url;
+                            openModal('profile-modal');
+                        } else {
+                            showNotification(data.error || 'Ошибка загрузки профиля', 'error');
+                        }
+                    } catch (error) {
+                        console.error('Profile load error:', error);
+                        showNotification('Ошибка соединения: ' + error.message, 'error');
+                    }
+                });
+            }
+            document.getElementById('save-profile-btn')?.addEventListener('click', async () => {
+                const newUsername = document.getElementById('profile-username').value.trim();
+                const newPassword = document.getElementById('profile-password').value;
+                const confirmPassword = document.getElementById('profile-confirm-password').value;
+                const msgDiv = document.getElementById('profile-message');
+                try {
+                    const resp = await fetch('/api/update_profile', {
+                        method: 'POST',
+                        headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({username: newUsername, password: newPassword, confirm_password: confirmPassword})
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        msgDiv.textContent = data.message;
+                        msgDiv.className = 'message success';
+                        msgDiv.style.display = 'block';
+                        if (newUsername) document.getElementById('username-display').textContent = newUsername;
+                        setTimeout(() => closeModal('profile-modal'), 1500);
+                    } else {
+                        msgDiv.textContent = data.error;
+                        msgDiv.className = 'message error';
+                        msgDiv.style.display = 'block';
+                    }
+                } catch(e) { msgDiv.textContent = 'Ошибка сервера'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; }
+            });
+            document.getElementById('avatar-upload')?.addEventListener('change', async (event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                const formData = new FormData();
+                formData.append('avatar', file);
+                const msgDiv = document.getElementById('avatar-message');
+                try {
+                    const resp = await fetch('/api/upload_avatar', { method: 'POST', body: formData });
+                    const data = await resp.json();
+                    if (data.success) {
+                        msgDiv.textContent = data.message;
+                        msgDiv.className = 'message success';
+                        msgDiv.style.display = 'block';
+                        const newUrl = data.avatar_url + '?t=' + Date.now();
+                        document.getElementById('profile-avatar').src = newUrl;
+                        const headerAvatar = document.getElementById('avatar-preview-header');
+                        if (headerAvatar) headerAvatar.src = newUrl;
+                    } else {
+                        msgDiv.textContent = data.error;
+                        msgDiv.className = 'message error';
+                        msgDiv.style.display = 'block';
+                    }
+                } catch(e) {
+                    msgDiv.textContent = 'Ошибка загрузки';
+                    msgDiv.className = 'message error';
+                    msgDiv.style.display = 'block';
+                }
+                setTimeout(() => msgDiv.style.display = 'none', 3000);
+            });
+        }
+
+        // Обработчики входа/выхода
+        document.getElementById('login-btn')?.addEventListener('click', () => window.location.href = '/login');
+        document.getElementById('register-btn')?.addEventListener('click', () => window.location.href = '/register');
+        document.getElementById('logout-btn')?.addEventListener('click', async () => {
+            await fetch('/api/logout', { method: 'POST' });
+            window.location.href = '/login';
+        });
+
+        // ---------- Друзья (popup) ----------
+        if (currentUser) {
+            const friendsBtn = document.getElementById('friends-btn');
+            if (friendsBtn) {
+                friendsBtn.addEventListener('click', () => {
+                    openFriendsTab('friends-list');
+                    openModal('friends-modal');
+                });
+            }
+
+            async function updateFriendRequestBadge() {
+                try {
+                    const resp = await fetch('/api/friend_requests');
+                    const data = await resp.json();
+                    const badge = document.getElementById('friend-request-badge');
+                    if (badge && data.success && data.requests.length > 0) {
+                        badge.textContent = `+${data.requests.length}`;
+                        badge.style.display = 'inline';
+                    } else if (badge) {
+                        badge.style.display = 'none';
+                    }
+                } catch(e) {}
+            }
+            updateFriendRequestBadge();
+
+            window.openFriendsTab = function(tabId) {
+                document.querySelectorAll('.friends-tab').forEach(t => t.classList.remove('active'));
+                document.querySelector(`.friends-tab[data-tab="${tabId}"]`)?.classList.add('active');
+                const content = document.getElementById('friends-tab-content');
+                if (tabId === 'friends-list') loadFriendsList(content);
+                else if (tabId === 'requests-list') loadRequestsList(content);
+                else if (tabId === 'search-users') loadSearchUsers(content);
+                else if (tabId === 'invitations-list') loadRaidInvitations(content);
+            };
+
+            document.querySelectorAll('.friends-tab').forEach(tab => {
+                tab.addEventListener('click', () => openFriendsTab(tab.dataset.tab));
+            });
+
+            window.loadRaidInvitations = async function(container) {
+                container.innerHTML = '<p style="color:var(--text-gray);padding:16px;text-align:center;">Загрузка...</p>';
+                try {
+                    const resp = await fetch('/api/raids/invitations');
+                    const data = await resp.json();
+                    if (!data.success || !data.invitations || data.invitations.length === 0) {
+                        container.innerHTML = '<p style="color:var(--text-gray);padding:16px;text-align:center;">Нет приглашений в рейды</p>';
+                        return;
+                    }
+                    container.innerHTML = data.invitations.map(inv => `
+                        <div class="friend-item" style="flex-direction:column;align-items:flex-start;gap:8px;">
+                            <div style="display:flex;align-items:center;gap:8px;width:100%;">
+                                <i class="fas fa-shield-halved" style="color:#f9d423;"></i>
+                                <span style="font-size:14px;"><strong>${escapeHtml(inv.from_username)}</strong> приглашает в рейд <strong>«${escapeHtml(inv.raid_title)}»</strong></span>
+                            </div>
+                            <div style="display:flex;gap:8px;">
+                                <button class="btn btn-sm btn-success" onclick="acceptRaidInvite(${inv.id})"><i class="fas fa-check"></i> Принять</button>
+                                <button class="btn btn-sm btn-outline" onclick="declineRaidInvite(${inv.id})"><i class="fas fa-times"></i> Отклонить</button>
+                            </div>
+                        </div>
+                    `).join('');
+                } catch(e) {
+                    container.innerHTML = '<p style="color:var(--error-color);padding:16px;text-align:center;">Ошибка загрузки</p>';
+                }
+            };
+
+            window.acceptRaidInvite = async function(invId) {
+                try {
+                    const resp = await fetch('/api/raids/respond_invite', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({invitation_id: invId, accept: true})
+                    });
+                    const result = await resp.json();
+                    if (result.success) {
+                        showNotification('Приглашение принято!', 'success');
+                        openFriendsTab('invitations-list');
+                        if (result.room_id) {
+                            window.location.href = '/raids/' + result.room_id;
+                        }
+                    } else {
+                        showNotification(result.error || 'Ошибка', 'error');
+                    }
+                } catch(e) { showNotification('Ошибка соединения', 'error'); }
+            };
+
+            window.declineRaidInvite = async function(invId) {
+                try {
+                    const resp = await fetch('/api/raids/respond_invite', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({invitation_id: invId, accept: false})
+                    });
+                    const result = await resp.json();
+                    if (result.success) {
+                        showNotification('Приглашение отклонено', 'info');
+                        openFriendsTab('invitations-list');
+                    } else {
+                        showNotification(result.error || 'Ошибка', 'error');
+                    }
+                } catch(e) { showNotification('Ошибка соединения', 'error'); }
+            };
+
+            document.getElementById('profile-achievements-btn')?.addEventListener('click', () => {
+                closeModal('profile-modal');
+                setTimeout(() => openAchievementsModal(), 300);
+            });
+
+            // Reports for admin
+            if (currentUser && currentUser.username === 'test') {
+                document.getElementById('reports-btn').style.display = '';
+                loadReportsBadge();
+            }
+            document.getElementById('reports-btn')?.addEventListener('click', () => { openReportsModal(); });
+
+            async function loadReportsBadge() {
+                try {
+                    const [commResp, chatResp] = await Promise.all([
+                        fetch('/api/reports'),
+                        fetch('/api/chat_reports')
+                    ]);
+                    const commData = await commResp.json();
+                    const chatData = await chatResp.json();
+                    const total = (commData.count || 0) + (chatData.count || 0);
+                    const badge = document.getElementById('reports-badge');
+                    if (badge && total > 0) {
+                        badge.textContent = total;
+                        badge.style.display = 'inline';
+                    } else if (badge) {
+                        badge.style.display = 'none';
+                    }
+                } catch(e) {}
+            }
+
+            window.openReportsModal = async function() {
+                const container = document.getElementById('reports-list');
+                container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+                openModal('reports-modal');
+                try {
+                    const [commResp, chatResp] = await Promise.all([
+                        fetch('/api/reports?t=' + Date.now()),
+                        fetch('/api/chat_reports?t=' + Date.now())
+                    ]);
+                    const commData = await commResp.json();
+                    const chatData = await chatResp.json();
+                    const commReports = (commData.success && commData.reports) ? commData.reports : [];
+                    const chatReports = (chatData.success && chatData.reports) ? chatData.reports : [];
+                    if (!commReports.length && !chatReports.length) {
+                        container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-gray)">Нет жалоб</p>';
+                        return;
+                    }
+                    let html = '';
+                    for (const r of commReports) {
+                        html += `<div class="report-card" data-report-id="${r.id}" data-type="comment">
+                            <div class="report-header">
+                                <span class="report-badge" style="background:var(--primary-light);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;margin-right:8px;">Комментарий</span>
+                                <img src="${r.comment_author_avatar}" class="comment-avatar" onerror="this.src='/static/default_avatar.png'">
+                                <span class="report-author">${r.comment_author}</span>
+                                <span class="report-date">${new Date(r.created_at).toLocaleString('ru-RU')}</span>
+                            </div>
+                            <div class="report-comment-text">${escapeHtml(r.comment_text)}</div>
+                            <div class="report-meta">
+                                <span><i class="fas fa-user"></i> Пожаловался: ${r.reporter_username}</span>
+                                <span><i class="fas fa-tag"></i> ${r.reason}</span>
+                                ${r.custom_text ? `<span><i class="fas fa-comment"></i> ${escapeHtml(r.custom_text)}</span>` : ''}
+                            </div>
+                            <div class="report-actions">
+                                <button class="btn btn-sm btn-danger report-delete-btn" data-id="${r.id}"><i class="fas fa-trash"></i> Удалить комментарий</button>
+                                <button class="btn btn-sm btn-outline report-dismiss-btn" data-id="${r.id}"><i class="fas fa-times"></i> Отклонить</button>
+                            </div>
+                        </div>`;
+                    }
+                    for (const r of chatReports) {
+                        html += `<div class="report-card" data-report-id="${r.id}" data-type="chat">
+                            <div class="report-header">
+                                <span class="report-badge" style="background:var(--secondary-color, #e67e22);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;margin-right:8px;">Чат отличников</span>
+                                <img src="${r.message_author_avatar}" class="comment-avatar" onerror="this.src='/static/default_avatar.png'">
+                                <span class="report-author">${r.message_author}</span>
+                                <span class="report-date">${new Date(r.created_at).toLocaleString('ru-RU')}</span>
+                            </div>
+                            <div class="report-comment-text">${escapeHtml(r.message_text)}</div>
+                            <div class="report-meta">
+                                <span><i class="fas fa-user"></i> Пожаловался: ${r.reporter_username}</span>
+                                <span><i class="fas fa-tag"></i> ${r.reason}</span>
+                                <span><i class="fas fa-book"></i> Урок ${r.lesson_id}</span>
+                                ${r.custom_text ? `<span><i class="fas fa-comment"></i> ${escapeHtml(r.custom_text)}</span>` : ''}
+                            </div>
+                            <div class="report-actions">
+                                <button class="btn btn-sm btn-danger chat-report-delete-btn" data-id="${r.id}"><i class="fas fa-trash"></i> Удалить сообщение</button>
+                                <button class="btn btn-sm btn-outline chat-report-dismiss-btn" data-id="${r.id}"><i class="fas fa-times"></i> Отклонить</button>
+                            </div>
+                        </div>`;
+                    }
+                    container.innerHTML = html;
+                    container.querySelectorAll('.report-delete-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            if (!confirm('Удалить этот комментарий?')) return;
+                            await resolveReport(btn.dataset.id, 'delete');
+                        });
+                    });
+                    container.querySelectorAll('.report-dismiss-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            await resolveReport(btn.dataset.id, 'dismiss');
+                        });
+                    });
+                    container.querySelectorAll('.chat-report-delete-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            if (!confirm('Удалить это сообщение?')) return;
+                            await resolveChatReport(btn.dataset.id, 'delete');
+                        });
+                    });
+                    container.querySelectorAll('.chat-report-dismiss-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            await resolveChatReport(btn.dataset.id, 'dismiss');
+                        });
+                    });
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            };
+
+            async function resolveReport(reportId, action) {
+                try {
+                    const resp = await fetch('/api/report_resolve', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({report_id: parseInt(reportId), action})
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        showNotification(data.message, 'success');
+                        openReportsModal();
+                        loadReportsBadge();
+                        if (action === 'delete' && window._currentCommentTaskKey) {
+                            loadComments(window._currentCommentTaskKey);
+                        }
+                    } else { showNotification(data.error, 'error'); }
+                } catch(e) { showNotification('Ошибка соединения', 'error'); }
+            }
+
+            async function resolveChatReport(reportId, action) {
+                try {
+                    const resp = await fetch('/api/chat_report_resolve', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({report_id: parseInt(reportId), action})
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        showNotification(data.message, 'success');
+                        openReportsModal();
+                        loadReportsBadge();
+                    } else { showNotification(data.error, 'error'); }
+                } catch(e) { showNotification('Ошибка соединения', 'error'); }
+            }
+
+            window.openAchievementsModal = async function(userId) {
+                const container = document.getElementById('achievements-list');
+                if (!container) return;
+                container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+                openModal('achievements-modal');
+                try {
+                    const url = userId ? `/api/achievements?user_id=${userId}` : '/api/achievements';
+                    const resp = await fetch(url);
+                    const data = await resp.json();
+                    if (!data.success) { container.innerHTML = '<p class="error">Ошибка загрузки</p>'; return; }
+                    renderAchievements(container, data.achievements);
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            };
+
+            window.renderAchievements = function(container, achievements) {
+                if (!achievements.length) {
+                    container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-gray)">Нет достижений</p>';
+                    return;
+                }
+                const isAdmin = currentUser && currentUser.username === 'test';
+                container.innerHTML = achievements.map(a => {
+                    const isUnlocked = a.status === 'unlocked';
+                    const isClaimed = a.status === 'claimed';
+                    let actionHtml = '';
+                    if (isAdmin) {
+                        const condJson = JSON.stringify(a.condition).replace(/"/g, '&quot;');
+                        actionHtml = `
+                            <button class="ach-admin-btn edit-ach-btn" data-id="${a.id}" data-condition='${condJson}' title="Редактировать"><i class="fas fa-pencil-alt"></i></button>
+                            <button class="ach-admin-btn danger delete-ach-btn" data-id="${a.id}" title="Удалить"><i class="fas fa-trash"></i></button>
+                        `;
+                    } else if (isUnlocked) {
+                        actionHtml = `<button class="btn btn-sm btn-success claim-ach-btn" data-id="${a.id}"><i class="fas fa-gift"></i> Получить ${a.reward} 🪙</button>`;
+                    } else if (isClaimed) {
+                        actionHtml = `<span class="friend-badge"><i class="fas fa-check"></i> Получено</span>`;
+                    } else {
+                        actionHtml = `<span class="friend-badge pending"><i class="fas fa-lock"></i> Закрыто</span>`;
+                    }
+                    return `<div class="achievement-card ${a.status}">
+                        <div class="ach-icon"><i class="${a.icon}"></i></div>
+                        <div class="ach-info">
+                            <div class="ach-title">${a.title}</div>
+                            <div class="ach-desc">${a.description}</div>
+                            <div class="ach-reward"><i class="fas fa-coins"></i> ${a.reward}</div>
+                        </div>
+                        <div class="ach-action">${actionHtml}</div>
+                    </div>`;
+                }).join('');
+                container.querySelectorAll('.claim-ach-btn').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const achId = btn.dataset.id;
+                        try {
+                            const r = await fetch('/api/achievements/claim', {
+                                method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({achievement_id: achId})
+                            });
+                            const d = await r.json();
+                            if (d.success) {
+                                showNotification(`Получено ${d.reward} 🪙!`, 'success');
+                                document.getElementById('points').textContent = d.points;
+                                if (currentUser) currentUser.points = d.points;
+                                openAchievementsModal();
+                            } else {
+                                showNotification(d.error, 'error');
+                            }
+                        } catch(e) { showNotification('Ошибка соединения', 'error'); }
+                    });
+                });
+                container.querySelectorAll('.edit-ach-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const achId = btn.dataset.id;
+                        const card = btn.closest('.achievement-card');
+                        const condition = JSON.parse(btn.dataset.condition);
+                        document.getElementById('ach-edit-title').innerHTML = '<i class="fas fa-pencil-alt"></i> Редактировать достижение';
+                        document.getElementById('ach-edit-name').value = card.querySelector('.ach-title').textContent;
+                        document.getElementById('ach-edit-desc').value = card.querySelector('.ach-desc').textContent;
+                        document.getElementById('ach-edit-icon').value = card.querySelector('.ach-icon i').className;
+                        document.getElementById('ach-edit-cond-type').value = condition.type;
+                        document.getElementById('ach-edit-cond-value').value = condition.value;
+                        const rewardText = card.querySelector('.ach-reward').textContent;
+                        document.getElementById('ach-edit-reward').value = parseInt(rewardText.match(/[\d]+/)[0]);
+                        document.getElementById('ach-edit-message').style.display = 'none';
+                        document.getElementById('ach-edit-confirm').dataset.mode = 'edit';
+                        document.getElementById('ach-edit-confirm').dataset.achId = achId;
+                        openModal('ach-edit-modal');
+                    });
+                });
+                container.querySelectorAll('.delete-ach-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.getElementById('ach-delete-confirm').dataset.achId = btn.dataset.id;
+                        openModal('ach-delete-modal');
+                    });
+                });
+                // Admin add button
+                if (currentUser && currentUser.username === 'test') {
+                    const addBtn = document.createElement('button');
+                    addBtn.className = 'btn btn-primary';
+                    addBtn.style.marginBottom = '16px';
+                    addBtn.innerHTML = '<i class="fas fa-plus"></i> Добавить достижение';
+                    addBtn.addEventListener('click', () => {
+                        document.getElementById('ach-edit-title').innerHTML = '<i class="fas fa-plus"></i> Добавить достижение';
+                        document.getElementById('ach-edit-name').value = '';
+                        document.getElementById('ach-edit-desc').value = '';
+                        document.getElementById('ach-edit-icon').value = 'fas fa-star';
+                        document.getElementById('ach-edit-cond-type').value = 'tasks_done';
+                        document.getElementById('ach-edit-cond-value').value = '1';
+                        document.getElementById('ach-edit-reward').value = '50';
+                        document.getElementById('ach-edit-message').style.display = 'none';
+                        document.getElementById('ach-edit-confirm').dataset.mode = 'add';
+                        document.getElementById('ach-edit-confirm').dataset.achId = '';
+                        openModal('ach-edit-modal');
+                    });
+                    container.parentElement.insertBefore(addBtn, container);
+                }
+            };
+
+            document.getElementById('ach-edit-confirm')?.addEventListener('click', async () => {
+                const mode = document.getElementById('ach-edit-confirm').dataset.mode;
+                const achId = document.getElementById('ach-edit-confirm').dataset.achId;
+                const title = document.getElementById('ach-edit-name').value.trim();
+                const desc = document.getElementById('ach-edit-desc').value.trim();
+                const icon = document.getElementById('ach-edit-icon').value.trim();
+                const condType = document.getElementById('ach-edit-cond-type').value;
+                const condValue = document.getElementById('ach-edit-cond-value').value.trim();
+                const reward = parseInt(document.getElementById('ach-edit-reward').value);
+                const msgDiv = document.getElementById('ach-edit-message');
+                if (!title) { msgDiv.textContent = 'Введите название'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; return; }
+                if (!desc) { msgDiv.textContent = 'Введите описание'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; return; }
+                if (!icon) { msgDiv.textContent = 'Введите иконку'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; return; }
+                if (!condValue) { msgDiv.textContent = 'Введите значение условия'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; return; }
+                if (isNaN(reward) || reward < 0) { msgDiv.textContent = 'Введите корректную награду'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; return; }
+                try {
+                    let resp;
+                    if (mode === 'add') {
+                        resp = await fetch('/api/achievements/add', {
+                            method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({title, description: desc, icon, condition: {type: condType, value: condValue}, reward})
+                        });
+                    } else {
+                        resp = await fetch('/api/achievements/update', {
+                            method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({id: achId, title, description: desc, icon, reward, condition: {type: condType, value: condValue}})
+                        });
+                    }
+                    const d = await resp.json();
+                    if (d.success) {
+                        closeModal('ach-edit-modal');
+                        showNotification(mode === 'add' ? 'Достижение создано' : 'Достижение обновлено', 'success');
+                        openAchievementsModal();
+                    } else {
+                        msgDiv.textContent = d.error; msgDiv.className = 'message error'; msgDiv.style.display = 'block';
+                    }
+                } catch(e) { msgDiv.textContent = 'Ошибка соединения'; msgDiv.className = 'message error'; msgDiv.style.display = 'block'; }
+            });
+
+            document.getElementById('ach-delete-confirm')?.addEventListener('click', async () => {
+                const achId = document.getElementById('ach-delete-confirm').dataset.achId;
+                try {
+                    const resp = await fetch('/api/achievements/delete', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({achievement_id: achId})
+                    });
+                    const d = await resp.json();
+                    if (d.success) {
+                        closeModal('ach-delete-modal');
+                        showNotification('Достижение удалено', 'success');
+                        openAchievementsModal();
+                    } else { showNotification(d.error, 'error'); }
+                } catch(e) { showNotification('Ошибка соединения', 'error'); }
+            });
+
+            document.getElementById('rating-btn')?.addEventListener('click', () => {
+                const container = document.getElementById('rating-list-container');
+                loadRatingList(container);
+                openModal('rating-modal');
+            });
+
+            document.getElementById('rating-open-convert-btn')?.addEventListener('click', () => {
+                const balance = parseInt(document.getElementById('points').textContent);
+                document.getElementById('convert-balance').textContent = balance;
+                const slider = document.getElementById('convert-slider');
+                slider.max = balance;
+                slider.value = 0;
+                document.getElementById('convert-coins-label').textContent = '0 🪙';
+                document.getElementById('convert-rating-label').textContent = '0 рейтинга';
+                closeModal('rating-modal');
+                openModal('convert-modal');
+            });
+
+            async function loadFriendsList(container) {
+                container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+                try {
+                    const resp = await fetch('/api/friends');
+                    const data = await resp.json();
+                    if (!data.success) { container.innerHTML = '<p class="error">Ошибка загрузки</p>'; return; }
+                    if (!data.friends.length) { container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-gray)">У вас пока нет друзей</p>'; return; }
+                    let html = '';
+                    for (const f of data.friends) {
+                        html += `<div class="friend-card">
+                            <img src="${f.avatar_url}" class="friend-avatar">
+                            <div class="friend-info">
+                                <div class="friend-name">${f.username}</div>
+                                <div class="friend-stats">🪙 ${f.points} · ⭐ ${f.total_rating} · ✅ ${f.completed_tasks} зад.</div>
+                            </div>
+                            <button class="btn btn-sm btn-outline view-friend-progress" data-id="${f.id}">Прогресс</button>
+                            <button class="btn btn-sm btn-danger remove-friend-btn" data-id="${f.id}"><i class="fas fa-user-minus"></i></button>
+                        </div>`;
+                    }
+                    container.innerHTML = html;
+                    container.querySelectorAll('.view-friend-progress').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            const uid = btn.dataset.id;
+                            try {
+                                const r = await fetch(`/api/friend_progress/${uid}`);
+                                const d = await r.json();
+                                if (!d.success) { showNotification(d.error, 'error'); return; }
+                                let progressHtml = `<div style="text-align:center;margin-bottom:15px;">
+                                    <img src="${d.avatar_url}" style="width:60px;height:60px;border-radius:50%;">
+                                    <h3 style="margin-top:8px;">${d.username}</h3>
+                                    <p>🪙 ${d.points} · ⭐ ${d.total_rating} · ✅ ${d.completed_tasks.length} зад.</p>
+                                    <button class="btn btn-sm btn-outline" style="margin-top:8px;" onclick="openAchievementsModal(${uid})"><i class="fas fa-trophy"></i> Достижения</button>
+                                </div><hr style="opacity:0.2;margin:15px 0;"><div style="text-align:left">`;
+                                const lp = d.lesson_progress || {};
+                                for (const [lid, prog] of Object.entries(lp)) {
+                                    progressHtml += `<div style="margin-bottom:8px;font-size:13px;">
+                                        <strong>Урок ${lid}:</strong> ${prog.completed}/${prog.total} (${Math.round(prog.progress)}%)
+                                    </div>`;
+                                }
+                                progressHtml += '</div>';
+                                container.innerHTML = `<div style="text-align:right;margin-bottom:10px;">
+                                    <button class="btn btn-sm btn-outline" onclick="openFriendsTab('friends-list')">← Назад</button>
+                                </div>${progressHtml}`;
+                            } catch(e) { showNotification('Ошибка', 'error'); }
+                        });
+                    });
+                    container.querySelectorAll('.remove-friend-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            if (!confirm('Удалить из друзей?')) return;
+                            await fetch('/api/remove_friend', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id: parseInt(btn.dataset.id)}) });
+                            loadFriendsList(container);
+                        });
+                    });
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            }
+
+            async function loadRequestsList(container) {
+                container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+                try {
+                    const resp = await fetch('/api/friend_requests');
+                    const data = await resp.json();
+                    if (!data.success) { container.innerHTML = '<p class="error">Ошибка загрузки</p>'; return; }
+                    if (!data.requests.length) { container.innerHTML = '<p style="text-align:center;padding:30px;color:var(--text-gray)">Нет входящих запросов</p>'; return; }
+                    let html = '';
+                    for (const r of data.requests) {
+                        html += `<div class="friend-card">
+                            <img src="${r.avatar_url}" class="friend-avatar">
+                            <div class="friend-info">
+                                <div class="friend-name">${r.username}</div>
+                            </div>
+                            <button class="btn btn-sm btn-primary accept-request-btn" data-id="${r.id}">Принять</button>
+                            <button class="btn btn-sm btn-outline reject-request-btn" data-id="${r.id}">Отклонить</button>
+                        </div>`;
+                    }
+                    container.innerHTML = html;
+                    container.querySelectorAll('.accept-request-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            await fetch('/api/accept_friend_request', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id: parseInt(btn.dataset.id)}) });
+                            showNotification('Запрос принят', 'success');
+                            loadRequestsList(container);
+                        });
+                    });
+                    container.querySelectorAll('.reject-request-btn').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            await fetch('/api/reject_friend_request', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id: parseInt(btn.dataset.id)}) });
+                            loadRequestsList(container);
+                        });
+                    });
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            }
+
+            async function loadSearchUsers(container) {
+                container.innerHTML = `
+                    <div style="margin-bottom:15px;">
+                        <input type="text" id="search-users-input" class="form-control" placeholder="Поиск пользователей..." style="margin-bottom:0;">
+                    </div>
+                    <div id="search-users-results"><div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div></div>`;
+                const input = document.getElementById('search-users-input');
+                const resultsDiv = document.getElementById('search-users-results');
+                let searchTimeout;
+                input.addEventListener('input', () => {
+                    clearTimeout(searchTimeout);
+                    searchTimeout = setTimeout(() => doSearch(input.value, resultsDiv), 300);
+                });
+                await doSearch('', resultsDiv);
+            }
+
+            async function doSearch(query, container) {
+                try {
+                    const resp = await fetch(`/api/search_users?q=${encodeURIComponent(query)}`);
+                    const data = await resp.json();
+                    if (!data.success) { container.innerHTML = '<p class="error">Ошибка</p>'; return; }
+                    if (!data.users.length) { container.innerHTML = '<p style="text-align:center;padding:20px;color:var(--text-gray)">Пользователи не найдены</p>'; return; }
+                    let html = '';
+                    for (const u of data.users) {
+                        let actionHtml = '';
+                        if (u.is_friend) {
+                            actionHtml = `<span class="friend-badge">✓ В друзьях</span>`;
+                        } else if (u.has_incoming_request) {
+                            actionHtml = `<span class="friend-badge pending">Запрос получен</span>`;
+                        } else if (u.has_outgoing_request) {
+                            actionHtml = `<span class="friend-badge pending">Запрос отправлен</span>`;
+                        } else {
+                            actionHtml = `<button class="btn btn-sm btn-primary send-friend-request" data-id="${u.id}">+ В друзья</button>`;
+                        }
+                        html += `<div class="friend-card">
+                            <img src="${u.avatar_url}" class="friend-avatar">
+                            <div class="friend-info">
+                                <div class="friend-name">${u.username}</div>
+                            </div>
+                            ${actionHtml}
+                        </div>`;
+                    }
+                    container.innerHTML = html;
+                    container.querySelectorAll('.send-friend-request').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            const resp = await fetch('/api/send_friend_request', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id: parseInt(btn.dataset.id)}) });
+                            const data = await resp.json();
+                            if (data.success) { showNotification(data.message, 'success'); doSearch(document.getElementById('search-users-input').value, container); }
+                            else { showNotification(data.error, 'error'); }
+                        });
+                    });
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            }
+
+            async function loadRatingList(container) {
+                container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+                try {
+                    const resp = await fetch('/api/rating');
+                    const data = await resp.json();
+                    if (!data.success) { container.innerHTML = '<p class="error">Ошибка</p>'; return; }
+                    let html = '<div class="rating-list">';
+                    for (const u of data.rating) {
+                        const medal = u.rank === 1 ? '🥇' : u.rank === 2 ? '🥈' : u.rank === 3 ? '🥉' : `#${u.rank}`;
+                        const isMe = u.id === currentUser.id;
+                        html += `<div class="rating-item ${isMe ? 'rating-me' : ''}">
+                            <span class="rating-rank">${medal}</span>
+                            <img src="${u.avatar_url}" class="rating-avatar">
+                            <span class="rating-name">${u.username}${isMe ? ' (вы)' : ''}</span>
+                            <span class="rating-score">⭐ ${u.total_rating}</span>
+                            <span class="rating-detail">🪙 ${u.points} + ${u.rating_points}</span>
+                        </div>`;
+                    }
+                    html += '</div>';
+                    container.innerHTML = html;
+                } catch(e) { container.innerHTML = '<p class="error">Ошибка соединения</p>'; }
+            }
+
+            // Конвертация рейтинга
+            const convertSlider = document.getElementById('convert-slider');
+            if (convertSlider) {
+                convertSlider.addEventListener('input', () => {
+                    const val = parseInt(convertSlider.value);
+                    document.getElementById('convert-coins-label').textContent = `${val} 🪙`;
+                    document.getElementById('convert-rating-label').textContent = `${val * 10} рейтинга`;
+                });
+                document.getElementById('convert-confirm-btn')?.addEventListener('click', async () => {
+                    const coins = parseInt(convertSlider.value);
+                    if (coins <= 0) { showNotification('Выберите количество монет', 'error'); return; }
+                    try {
+                        const resp = await fetch('/api/convert_rating', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({coins}) });
+                        const data = await resp.json();
+                        if (data.success) {
+                            showNotification(data.message, 'success');
+                            document.getElementById('points').textContent = data.points;
+                            document.getElementById('rating-points-top').textContent = data.total_rating;
+                            if (currentUser) { currentUser.points = data.points; currentUser.total_rating = data.total_rating; }
+                            closeModal('convert-modal');
+                            const ratingContainer = document.getElementById('rating-list-container');
+                            if (ratingContainer) loadRatingList(ratingContainer);
+                        } else { showNotification(data.error, 'error'); }
+                    } catch(e) { showNotification('Ошибка соединения', 'error'); }
+                });
+            }
+
+            // ---------- Ежедневный бонус ----------
+            (async function checkDailyBonus() {
+                try {
+                    const resp = await fetch('/api/daily_bonus');
+                    const data = await resp.json();
+                    if (data.success && !data.claimed) {
+                        showNotification(`🔥 Ежедневный бонус: +${data.bonus} 🪙 (день ${data.streak})`, 'success');
+                        document.getElementById('points').textContent = data.total_points;
+                        document.getElementById('rating-points-top').textContent = data.total_rating;
+                        if (currentUser) { currentUser.points = data.total_points; currentUser.total_rating = data.total_rating; }
+                    }
+                } catch(e) {}
+            })();
+        }
+
+        // ---------- Terms popup (глобально для всех страниц) ----------
+        let termsData = null;
+        let termsLoaded = false;
+        (async function loadTerms() {
+            try {
+                const resp = await fetch('/api/terms');
+                const data = await resp.json();
+                if (data.success) { termsData = data.terms; termsLoaded = true; }
+            } catch(e) {}
+        })();
+
+        document.addEventListener('click', function(e) {
+            const termEl = e.target.closest('.term');
+            if (!termEl) return;
+            if (!termsLoaded) { showNotification('Загрузка справочника...', 'info'); return; }
+            const termText = termEl.textContent.trim();
+            const key = Object.keys(termsData).find(k => termText === k || termText.replace(/[()]/g,'') === k.replace(/[()]/g,''));
+            if (!key) return;
+            const info = termsData[key];
+            document.getElementById('term-name').textContent = info.name;
+
+            let html = `<p style="margin-bottom:16px;font-size:15px;color:var(--text-gray)">${info.description}</p>`;
+            html += `<div style="background:rgba(0,0,0,0.3);border-radius:10px;padding:14px;margin-bottom:16px;font-family:monospace;font-size:14px;white-space:pre-wrap;word-break:break-all;">${info.syntax}</div>`;
+
+            if (info.arguments && info.arguments.length) {
+                html += `<h4 style="margin-bottom:10px;color:var(--secondary-b-light);">Аргументы:</h4><ul style="margin-bottom:16px;padding-left:20px;">`;
+                info.arguments.forEach(arg => {
+                    html += `<li style="margin-bottom:6px;font-size:14px;"><strong style="color:var(--primary-light);">${arg.name}</strong> — ${arg.description}</li>`;
+                });
+                html += `</ul>`;
+            }
+
+            if (info.examples && info.examples.length) {
+                html += `<h4 style="margin-bottom:10px;color:var(--secondary-b-light);">Примеры:</h4>`;
+                info.examples.forEach(ex => {
+                    html += `<div style="background:rgba(0,0,0,0.3);border-radius:8px;padding:10px 14px;margin-bottom:8px;">
+                        <code style="font-family:monospace;font-size:13px;display:block;margin-bottom:4px;">${ex.code}</code>
+                        ${ex.output ? `<div style="color:var(--success-color);font-size:12px;">→ ${ex.output}</div>` : ''}
+                    </div>`;
+                });
+            }
+
+            if (info.note) {
+                html += `<div style="background:rgba(159,104,255,0.1);border-radius:8px;padding:10px 14px;margin-top:12px;font-size:13px;color:var(--primary-light);">💡 ${info.note}</div>`;
+            }
+
+            document.getElementById('term-modal-body').innerHTML = html;
+            openModal('term-modal');
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

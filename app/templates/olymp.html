@@ -1,0 +1,674 @@
+{% extends "base.html" %}
+{% block title %}Hi-Py: Олимпиада{% endblock %}
+{% block episode %}Олимпиада{% endblock %}
+{% block content %}
+<style>
+.olymp-container { max-width: 1000px; margin: 0 auto; padding: 20px 0; }
+.olymp-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; flex-wrap: wrap; gap: 15px; }
+.olymp-header h1 { font-size: 32px; background: linear-gradient(135deg, #f9d423, #ff4e50); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.olymp-rating-info { font-size: 14px; color: var(--text-gray); background: rgba(255,255,255,0.06); padding: 10px 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1); }
+.olymp-rating-info span { color: #f9d423; font-weight: 600; }
+
+.category-tabs-olymp { display: flex; gap: 8px; margin-bottom: 28px; flex-wrap: wrap; }
+.category-tab-olymp { display: inline-flex; align-items: center; gap: 8px; padding: 9px 20px; border-radius: 50px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text-gray); cursor: pointer; transition: all 0.25s ease; font-size: 14px; font-weight: 500; }
+.category-tab-olymp i { font-size: 15px; }
+.category-tab-olymp:hover { border-color: var(--primary-light); color: var(--text-light); background: rgba(255,255,255,0.08); transform: translateY(-1px); }
+.category-tab-olymp.active { background: linear-gradient(135deg, rgba(159,104,255,0.25), rgba(124,78,240,0.25)); border-color: var(--primary-main); color: var(--text-light); box-shadow: 0 2px 12px rgba(124,78,240,0.15); }
+.category-tab-olymp.active i { color: var(--secondary-a-light); }
+.olymp-task-list { display: flex; flex-direction: column; gap: 12px; }
+.olymp-task-item { display: flex; align-items: center; gap: 16px; padding: 16px 22px; border-radius: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); cursor: pointer; transition: all 0.3s; }
+.olymp-task-item:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18); transform: translateY(-2px); }
+.olymp-task-item.solved { border-color: rgba(0, 255, 136, 0.4); background: rgba(0, 255, 136, 0.06); box-shadow: 0 0 20px rgba(0, 255, 136, 0.08); }
+.olymp-task-item.solved .olymp-task-title { color: #00ff88; }
+.olymp-task-icon { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.olymp-task-icon.easy { background: rgba(76,175,80,0.2); color: #4caf50; }
+.olymp-task-icon.medium { background: rgba(255,193,7,0.2); color: #ffc107; }
+.olymp-task-icon.hard { background: rgba(244,67,54,0.2); color: #f44336; }
+.olymp-task-info { flex: 1; min-width: 0; }
+.olymp-task-title { font-size: 16px; font-weight: 600; color: var(--text-light); margin-bottom: 4px; }
+.olymp-task-meta { display: flex; gap: 16px; font-size: 13px; color: var(--text-gray); flex-wrap: wrap; }
+.olymp-task-meta span { display: flex; align-items: center; gap: 4px; }
+.olymp-task-badges { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.olymp-badge { font-size: 11px; padding: 3px 10px; border-radius: 50px; font-weight: 600; }
+.olymp-badge.first-try { background: rgba(0,255,136,0.15); color: #00ff88; border: 1px solid rgba(0,255,136,0.3); }
+.olymp-badge.solved-badge { background: rgba(0,200,255,0.12); color: #00c8ff; border: 1px solid rgba(0,200,255,0.25); }
+.olymp-badge.global { background: rgba(255,255,255,0.06); color: var(--text-gray); }
+.olymp-locked { text-align: center; padding: 80px 20px; }
+.olymp-locked .lock-icon { font-size: 80px; color: var(--text-gray); margin-bottom: 20px; opacity: 0.5; }
+.olymp-locked h2 { font-size: 24px; margin-bottom: 10px; }
+.olymp-locked p { color: var(--text-gray); font-size: 16px; }
+.olymp-locked .rating-progress { margin-top: 20px; display: inline-block; padding: 12px 30px; border-radius: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); font-size: 18px; }
+.olymp-locked .rating-progress .needed { color: #f9d423; font-weight: 700; }
+.olymp-empty { text-align: center; padding: 60px 20px; color: var(--text-gray); font-size: 16px; }
+.modal-content::-webkit-scrollbar, .olymp-output::-webkit-scrollbar, .modal-code-editor::-webkit-scrollbar { width: 8px; }
+.modal-content::-webkit-scrollbar-track, .olymp-output::-webkit-scrollbar-track, .modal-code-editor::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 4px; }
+.modal-content::-webkit-scrollbar-thumb, .olymp-output::-webkit-scrollbar-thumb, .modal-code-editor::-webkit-scrollbar-thumb { background: rgba(159,104,255,0.4); border-radius: 4px; }
+.modal-content::-webkit-scrollbar-thumb:hover, .olymp-output::-webkit-scrollbar-thumb:hover, .modal-code-editor::-webkit-scrollbar-thumb:hover { background: rgba(159,104,255,0.6); }
+.modal-content { max-height: 90vh; overflow-y: auto; }
+.modal-code-editor { width: 100%; min-height: 200px; max-height: 50vh; background: rgba(5,9,23,0.9); color: #e0e0e0; border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; padding: 14px; font-family: 'Consolas', monospace; font-size: 14px; resize: vertical; }
+.modal-requirements { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; border-left: 3px solid var(--primary-main); }
+.modal-requirements ul { margin: 8px 0 0 20px; color: var(--text-gray); font-size: 14px; }
+.modal-requirements ul li { margin-bottom: 4px; }
+.modal-actions-olymp { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.olymp-output { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: rgba(5,9,23,0.6); border: 1px solid rgba(255,255,255,0.08); min-height: 60px; max-height: 200px; overflow-y: auto; font-family: 'Consolas', monospace; font-size: 13px; white-space: pre-wrap; }
+.olymp-output.success { border-color: rgba(0,255,136,0.3); background: rgba(0,255,136,0.04); }
+.olymp-output.error { border-color: rgba(255,123,150,0.3); background: rgba(255,123,150,0.04); }
+.olymp-test-result { padding: 8px 14px; border-radius: 8px; margin-bottom: 6px; font-size: 13px; }
+.olymp-test-result.passed { background: rgba(0,255,136,0.08); border-left: 3px solid #00ff88; }
+.olymp-test-result.failed { background: rgba(255,123,150,0.08); border-left: 3px solid #ff7b96; }
+.olymp-attempts-info { font-size: 13px; color: var(--text-gray); margin-top: 6px; }
+.confirm-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; display: none; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+.confirm-modal-overlay.active { display: flex; }
+.confirm-modal-box { background: linear-gradient(135deg, rgba(30,26,62,0.98), rgba(18,18,46,0.98)); border: 1px solid rgba(255,255,255,0.15); border-radius: 20px; padding: 28px 32px; max-width: 380px; width: 90%; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+.confirm-modal-box h3 { font-size: 17px; margin-bottom: 20px; font-weight: 600; }
+.confirm-modal-box .balance-display { font-size: 22px; margin: 18px 0; color: var(--coin-color); font-weight: 600; }
+.confirm-modal-box .cost-display { color: var(--text-gray); margin-bottom: 22px; font-size: 14px; }
+.confirm-modal-box .cost-display strong { color: #ff7b96; }
+.confirm-modal-actions { display: flex; gap: 12px; justify-content: center; }
+.confirm-modal-actions .btn { min-width: 120px; padding: 10px 22px; font-size: 14px; }
+/* Admin edit icons */
+.olymp-edit-btn { background: none; border: none; color: rgba(255,193,7,0.5); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; transition: all 0.2s; margin-left: 4px; }
+.olymp-edit-btn:hover { color: #ffc107; background: rgba(255,193,7,0.1); }
+.olymp-admin-header { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 16px; }
+/* Admin edit modal */
+.admin-edit-group { margin-bottom: 14px; }
+.admin-edit-group label { display: block; font-size: 13px; color: var(--text-gray); margin-bottom: 4px; font-weight: 500; }
+.admin-edit-group input, .admin-edit-group select, .admin-edit-group textarea { width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(5,9,23,0.6); color: var(--text-light); font-size: 13px; font-family: inherit; }
+.admin-edit-group textarea { min-height: 60px; resize: vertical; }
+.admin-edit-group input:focus, .admin-edit-group select:focus, .admin-edit-group textarea:focus { outline: none; border-color: var(--primary-main); }
+.admin-req-row { display: flex; gap: 6px; margin-bottom: 4px; align-items: center; }
+.admin-req-row input { flex: 1; }
+.admin-req-row button { background: none; border: none; color: var(--error-color); cursor: pointer; padding: 4px; }
+.admin-test-row { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.admin-test-row .test-fields { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-test-row .test-fields input { flex: 1; min-width: 100px; }
+</style>
+<div class="olymp-container">
+    {% if locked %}
+    <div class="olymp-locked">
+        <div class="lock-icon"><i class="fas fa-lock"></i></div>
+        <h2>Олимпиада закрыта</h2>
+        <p>Для доступа к олимпиадным задачам необходимо набрать <strong>500 ⭐ рейтинга</strong>.</p>
+        <div class="rating-progress">
+            Вам осталось набрать: <span class="needed">{{ rating_needed }} ⭐</span>
+        </div>
+    </div>
+    {% else %}
+    <div class="olymp-header">
+        <h1><i class="fas fa-trophy"></i> Олимпиада</h1>
+        <div class="olymp-rating-info">Ваш рейтинг: <span id="olymp-user-rating">{{ current_user.total_rating }} ⭐</span></div>
+    </div>
+    <div class="olymp-admin-header" id="olymp-admin-bar" style="display:none;">
+        <button class="btn btn-sm btn-outline" onclick="openEditCategories()"><i class="fas fa-tags"></i> Категории</button>
+        <button class="btn btn-sm btn-primary" onclick="openAddTask()"><i class="fas fa-plus"></i> Добавить задачу</button>
+    </div>
+    <div class="category-tabs-olymp" id="olymp-category-tabs"></div>
+    <div class="olymp-task-list" id="olymp-task-list"></div>
+    {% endif %}
+</div>
+
+<!-- Task solving modal -->
+<div class="modal" id="olymp-modal">
+    <div class="modal-content" style="max-width: 800px;">
+        <h3 class="modal-title" id="olymp-modal-title"><i class="fas fa-code"></i> Задача</h3>
+        <button class="close-modal" onclick="closeModal('olymp-modal')">&times;</button>
+        <div class="modal-body">
+            <div class="modal-requirements" id="olymp-requirements"></div>
+            <div class="code-editor-header" style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                <span style="font-size:13px;color:var(--text-gray);"><i class="fas fa-keyboard"></i> Входные данные (через запятую):</span>
+                <input id="olymp-code-inputs" class="code-editor-header-input" placeholder="Например: 5, 10" style="flex:1;">
+            </div>
+            <textarea class="modal-code-editor" id="olymp-code-editor" rows="10"></textarea>
+            <div class="modal-actions-olymp">
+                <button class="btn btn-primary" onclick="olympRun()"><i class="fas fa-play"></i> Запустить код</button>
+                <button class="btn btn-submit-task" onclick="olympConfirmSubmit()"><i class="fas fa-paper-plane"></i> Отправить на проверку</button>
+            </div>
+            <div class="olymp-output" id="olymp-modal-output"><span style="color:var(--text-gray);">Результат появится здесь...</span></div>
+            <div id="olymp-modal-tests"></div>
+            <div id="olymp-modal-attempts" class="olymp-attempts-info"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Confirmation overlay -->
+<div class="confirm-modal-overlay" id="confirm-overlay">
+    <div class="confirm-modal-box">
+        <h3><i class="fas fa-paper-plane"></i> Подтверждение отправки</h3>
+        <div class="balance-display"><span id="confirm-balance">0</span></div>
+        <div class="cost-display">Стоимость проверки: <strong>1 🪙</strong></div>
+        <div class="confirm-modal-actions">
+            <button class="btn btn-outline" onclick="olympCancelSubmit()">Отмена</button>
+            <button class="btn btn-submit-task" onclick="olympDoSubmit()">Подтвердить</button>
+        </div>
+    </div>
+</div>
+
+<!-- Admin task edit modal -->
+<div class="modal" id="olymp-admin-modal">
+    <div class="modal-content" style="max-width: 700px;">
+        <h3 class="modal-title" id="olymp-admin-title"><i class="fas fa-pencil-alt"></i> Редактировать задачу</h3>
+        <button class="close-modal" onclick="closeModal('olymp-admin-modal')">&times;</button>
+        <div class="modal-body">
+            <input type="hidden" id="admin-task-id">
+            <div class="admin-edit-group">
+                <label>Название</label>
+                <input id="admin-task-title">
+            </div>
+            <div class="admin-edit-group">
+                <label>Категория</label>
+                <select id="admin-task-category"></select>
+            </div>
+            <div class="admin-edit-group">
+                <label>Сложность</label>
+                <select id="admin-task-difficulty">
+                    <option value="easy">Лёгкая</option>
+                    <option value="medium">Средняя</option>
+                    <option value="hard">Сложная</option>
+                </select>
+            </div>
+            <div style="display:flex;gap:14px;">
+                <div class="admin-edit-group" style="flex:1;">
+                    <label>Рейтинг (⭐)</label>
+                    <input id="admin-task-points" type="number">
+                </div>
+                <div class="admin-edit-group" style="flex:1;">
+                    <label>Монеты (🪙)</label>
+                    <input id="admin-task-coins" type="number">
+                </div>
+            </div>
+            <div class="admin-edit-group">
+                <label>Требования</label>
+                <div id="admin-reqs-container"></div>
+                <button class="btn btn-sm btn-outline" onclick="adminAddReq()" style="margin-top:4px;"><i class="fas fa-plus"></i> Добавить требование</button>
+            </div>
+            <div class="admin-edit-group">
+                <label>Код-заготовка</label>
+                <textarea id="admin-task-code-start" rows="4"></textarea>
+            </div>
+            <div class="admin-edit-group">
+                <label>Тесты</label>
+                <div id="admin-tests-container"></div>
+                <button class="btn btn-sm btn-outline" onclick="adminAddTest()" style="margin-top:4px;"><i class="fas fa-plus"></i> Добавить тест</button>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:16px;justify-content:space-between;">
+                <button class="btn btn-outline" style="color:var(--error-color);border-color:rgba(255,123,150,0.3);" id="admin-delete-btn" onclick="adminDeleteTask()"><i class="fas fa-trash"></i> Удалить задачу</button>
+                <div style="display:flex;gap:10px;">
+                    <button class="btn btn-outline" onclick="closeModal('olymp-admin-modal')">Отмена</button>
+                    <button class="btn btn-primary" onclick="adminSaveTask()"><i class="fas fa-save"></i> Сохранить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Admin categories modal -->
+<div class="modal" id="olymp-cat-modal">
+    <div class="modal-content" style="max-width: 500px;">
+        <h3 class="modal-title"><i class="fas fa-tags"></i> Категории</h3>
+        <button class="close-modal" onclick="closeModal('olymp-cat-modal')">&times;</button>
+        <div class="modal-body" id="olymp-cat-body"></div>
+    </div>
+</div>
+
+<script>
+let olympTasks = [];
+let olympCategories = {};
+let currentOlympTaskId = null;
+let isResubmit = false;
+let isAdmin = false;
+
+document.addEventListener('DOMContentLoaded', async () => {
+    {% if not locked %}
+    await loadOlympTasks();
+    {% endif %}
+    if (typeof loadLessonsMenu === 'function') await loadLessonsMenu();
+});
+
+async function loadOlympTasks() {
+    try {
+        const resp = await fetch('/api/olymp/tasks');
+        const data = await resp.json();
+        if (!data.success) return;
+        olympTasks = data.tasks;
+        olympCategories = data.categories;
+        isAdmin = data.is_admin || false;
+        updateProgress(data.progress, data.completed, data.total);
+        renderOlympCategories();
+        renderOlympTasks();
+        document.getElementById('olymp-admin-bar').style.display = isAdmin ? 'flex' : 'none';
+    } catch(e) { console.error(e); }
+}
+
+function updateProgress(percent, completed, total) {
+    const p = Math.round(percent || 0);
+    const topFill = document.getElementById('top-progress-bar-fill');
+    const topText = document.getElementById('top-lesson-progress');
+    if (topFill) {
+        topFill.style.width = `${p}%`;
+        topFill.classList.toggle('gold', p >= 100);
+    }
+    if (topText) {
+        topText.textContent = `${completed || 0}/${total || 0} (${p}%)`;
+        topText.classList.toggle('progress-gold-text', p >= 100);
+    }
+}
+
+function renderOlympCategories() {
+    const container = document.getElementById('olymp-category-tabs');
+    container.innerHTML = '';
+    const allTab = document.createElement('button');
+    allTab.className = 'category-tab-olymp active';
+    allTab.textContent = 'Все';
+    allTab.dataset.cat = 'all';
+    allTab.addEventListener('click', () => setOlympCategory('all'));
+    container.appendChild(allTab);
+    Object.entries(olympCategories).forEach(([key, meta]) => {
+        const tab = document.createElement('button');
+        tab.className = 'category-tab-olymp';
+        tab.innerHTML = `<i class="${meta.icon}"></i> ${meta.name}`;
+        tab.dataset.cat = key;
+        tab.addEventListener('click', () => setOlympCategory(key));
+        container.appendChild(tab);
+    });
+}
+
+function setOlympCategory(cat) {
+    document.querySelectorAll('.category-tab-olymp').forEach(tab => {
+        tab.classList.toggle('active', tab.dataset.cat === cat);
+    });
+    renderOlympTasks(cat);
+}
+
+function renderOlympTasks(category) {
+    const container = document.getElementById('olymp-task-list');
+    const filtered = category && category !== 'all'
+        ? olympTasks.filter(t => t.category === category)
+        : olympTasks;
+    if (filtered.length === 0) {
+        container.innerHTML = '<div class="olymp-empty">В этой категории пока нет задач</div>';
+        return;
+    }
+    container.innerHTML = filtered.map(t => {
+        const solved = t.solved;
+        const info = t.solved_info || {};
+        const firstTry = info.first_try;
+        const attempts = info.attempts || 0;
+        const difficultyClass = t.difficulty;
+        const difficultyLabel = { easy: 'Лёгкая', medium: 'Средняя', hard: 'Сложная' }[t.difficulty] || t.difficulty;
+        const badges = [];
+        if (solved) badges.push('<span class="olymp-badge solved-badge">✅ Решена</span>');
+        if (firstTry) badges.push('<span class="olymp-badge first-try">⭐ С первого раза</span>');
+        badges.push(`<span class="olymp-badge global">🌍 ${t.global_percent}%</span>`);
+        return `<div class="olymp-task-item ${solved ? 'solved' : ''}" onclick="openOlympTask('${t.id}')">
+            <div class="olymp-task-icon ${difficultyClass}"><i class="fas fa-${difficultyClass === 'hard' ? 'skull' : 'code'}"></i></div>
+            <div class="olymp-task-info">
+                <div class="olymp-task-title">${escapeHtml(t.title)}</div>
+                <div class="olymp-task-meta">
+                    <span><i class="fas fa-tag"></i> ${difficultyLabel}</span>
+                    <span><i class="fas fa-star"></i> ${t.points} ⭐</span>
+                    <span><i class="fas fa-coins"></i> ${t.coins} 🪙</span>
+                    ${solved ? `<span><i class="fas fa-redo"></i> Попыток: ${attempts}</span>` : ''}
+                </div>
+            </div>
+            <div class="olymp-task-badges">${badges.join('')}</div>
+            ${isAdmin ? `<button class="olymp-edit-btn" onclick="event.stopPropagation();openEditTask('${t.id}')" title="Редактировать" style="font-size:16px;flex-shrink:0;"><i class="fas fa-pencil-alt"></i></button>` : ''}
+        </div>`;
+    }).join('');
+}
+
+function openOlympTask(taskId) {
+    const task = olympTasks.find(t => t.id === taskId);
+    if (!task) return;
+    currentOlympTaskId = taskId;
+    isResubmit = !!task.solved;
+    document.getElementById('olymp-modal-title').innerHTML = `<i class="fas fa-code"></i> ${escapeHtml(task.title)}`;
+    const reqHtml = task.requirements.map(r => `<li>${escapeHtml(r)}</li>`).join('');
+    document.getElementById('olymp-requirements').innerHTML = `<strong>Требования:</strong><ul>${reqHtml}</ul>`;
+    document.getElementById('olymp-code-editor').value = task.saved_code || task.code_start || '';
+    document.getElementById('olymp-code-inputs').value = '';
+    document.getElementById('olymp-modal-output').innerHTML = '<span style="color:var(--text-gray);">Результат появится здесь...</span>';
+    document.getElementById('olymp-modal-output').className = 'olymp-output';
+    document.getElementById('olymp-modal-tests').innerHTML = '';
+    const attemptsEl = document.getElementById('olymp-modal-attempts');
+    if (task.solved && task.solved_info) {
+        const info = task.solved_info;
+        const att = info.attempts || 0;
+        const ft = info.first_try;
+        let attText = `Попыток: ${att}`;
+        if (ft) attText += ' ⭐ Выполнено с первого раза!';
+        attemptsEl.innerHTML = attText;
+    } else {
+        attemptsEl.innerHTML = '';
+    }
+    openModal('olymp-modal');
+}
+
+async function olympRun() {
+    const code = document.getElementById('olymp-code-editor').value;
+    const inputsStr = document.getElementById('olymp-code-inputs').value.trim();
+    const inputs = inputsStr ? inputsStr.split(',').map(s => s.trim()).filter(s => s !== '') : [];
+    const outputEl = document.getElementById('olymp-modal-output');
+    outputEl.className = 'olymp-output';
+    outputEl.textContent = 'Выполнение...';
+    try {
+        const resp = await fetch('/api/run_code', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({code, inputs})
+        });
+        const result = await resp.json();
+        if (result.success) {
+            outputEl.textContent = result.output || 'Код выполнен успешно (нет вывода)';
+        } else {
+            outputEl.className = 'olymp-output error';
+            outputEl.textContent = result.error || 'Ошибка выполнения';
+        }
+    } catch(e) {
+        outputEl.className = 'olymp-output error';
+        outputEl.textContent = 'Ошибка: ' + e.message;
+    }
+}
+
+function olympConfirmSubmit() {
+    const pts = parseInt(document.getElementById('points')?.textContent || '0');
+    if (isResubmit) {
+        olympDoSubmit();
+        return;
+    }
+    document.getElementById('confirm-balance').textContent = `${pts} 🪙`;
+    document.getElementById('confirm-overlay').classList.add('active');
+}
+
+function olympCancelSubmit() {
+    document.getElementById('confirm-overlay').classList.remove('active');
+}
+
+async function olympDoSubmit() {
+    document.getElementById('confirm-overlay').classList.remove('active');
+    const code = document.getElementById('olymp-code-editor').value;
+    const outputEl = document.getElementById('olymp-modal-output');
+    const testsEl = document.getElementById('olymp-modal-tests');
+    outputEl.className = 'olymp-output';
+    outputEl.textContent = 'Проверка...';
+    testsEl.innerHTML = '';
+    try {
+        const resp = await fetch('/api/olymp/submit', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({task_id: currentOlympTaskId, code})
+        });
+        const result = await resp.json();
+        if (!result.success) {
+            outputEl.className = 'olymp-output error';
+            outputEl.textContent = result.error || 'Ошибка отправки';
+            return;
+        }
+        if (result.results) {
+            testsEl.innerHTML = result.results.map(r =>
+                `<div class="olymp-test-result ${r.passed ? 'passed' : 'failed'}">
+                    <strong>${r.passed ? '✅' : '❌'}</strong>
+                    Ввод: [${r.inputs.join(', ')}] |
+                    Ожидалось: <strong>${escapeHtml(r.expected)}</strong> |
+                    Получено: <strong>${escapeHtml(r.actual)}</strong>
+                    ${r.error ? `<br>Ошибка: ${escapeHtml(r.error)}` : ''}
+                </div>`
+            ).join('');
+        }
+        document.getElementById('points').textContent = result.points;
+        document.getElementById('rating-points-top').textContent = result.rating;
+        const ratingEl = document.getElementById('olymp-user-rating');
+        if (ratingEl) ratingEl.textContent = `${result.rating} ⭐`;
+        if (result.all_passed) {
+            outputEl.className = 'olymp-output success';
+            outputEl.textContent = result.message || 'Задача решена!';
+            isResubmit = true;
+            await loadOlympTasks();
+            document.getElementById('olymp-modal-attempts').innerHTML =
+                `Попыток: ${result.attempts || 0}${result.first_try ? ' ⭐ Выполнено с первого раза!' : ''}`;
+        } else {
+            outputEl.className = 'olymp-output error';
+            outputEl.textContent = result.message || 'Тесты не пройдены';
+        }
+    } catch(e) {
+        outputEl.className = 'olymp-output error';
+        outputEl.textContent = 'Ошибка: ' + e.message;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const editor = document.getElementById('olymp-code-editor');
+    if (editor) {
+        editor.addEventListener('keydown', function(e) {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = this.selectionStart;
+                const end = this.selectionEnd;
+                this.value = this.value.substring(0, start) + '    ' + this.value.substring(end);
+                this.selectionStart = this.selectionEnd = start + 4;
+            }
+        });
+    }
+});
+
+// ---- Admin functions ----
+
+function openEditTask(taskId) {
+    const task = olympTasks.find(t => t.id === taskId);
+    if (!task) return;
+    document.getElementById('admin-task-id').value = taskId;
+    document.getElementById('olymp-admin-title').textContent = escapeHtml(task.title);
+    document.getElementById('admin-task-title').value = task.title;
+    const catSelect = document.getElementById('admin-task-category');
+    catSelect.innerHTML = '';
+    Object.entries(olympCategories).forEach(([key, meta]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = meta.name;
+        if (key === task.category) opt.selected = true;
+        catSelect.appendChild(opt);
+    });
+    document.getElementById('admin-task-difficulty').value = task.difficulty;
+    document.getElementById('admin-task-points').value = task.points;
+    document.getElementById('admin-task-coins').value = task.coins;
+    const reqsContainer = document.getElementById('admin-reqs-container');
+    reqsContainer.innerHTML = '';
+    (task.requirements || []).forEach((r, i) => {
+        const row = document.createElement('div');
+        row.className = 'admin-req-row';
+        row.innerHTML = `<input value="${escapeHtml(r)}"><button onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+        reqsContainer.appendChild(row);
+    });
+    document.getElementById('admin-task-code-start').value = task.code_start || '';
+    const testsContainer = document.getElementById('admin-tests-container');
+    testsContainer.innerHTML = '';
+    (task.tests || [{inputs: [''], expected_output: ''}]).forEach((test, i) => {
+        const row = document.createElement('div');
+        row.className = 'admin-test-row';
+        row.innerHTML = `<div class="test-fields">
+            <input class="admin-test-inputs" value="${escapeHtml(test.inputs.join(', '))}" placeholder="Входные (через запятую)">
+            <input class="admin-test-expected" value="${escapeHtml(test.expected_output)}" placeholder="Ожидаемый вывод">
+            <button onclick="this.closest('.admin-test-row').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;padding:4px;"><i class="fas fa-times"></i></button>
+        </div>`;
+        testsContainer.appendChild(row);
+    });
+    document.getElementById('admin-delete-btn').style.display = '';
+    openModal('olymp-admin-modal');
+}
+
+function openAddTask() {
+    document.getElementById('admin-task-id').value = '';
+    document.getElementById('olymp-admin-title').textContent = 'Новая задача';
+    document.getElementById('admin-task-title').value = 'Новая задача';
+    const catSelect = document.getElementById('admin-task-category');
+    catSelect.innerHTML = '';
+    Object.entries(olympCategories).forEach(([key, meta]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = meta.name;
+        catSelect.appendChild(opt);
+    });
+    document.getElementById('admin-task-difficulty').value = 'easy';
+    document.getElementById('admin-task-points').value = '10';
+    document.getElementById('admin-task-coins').value = '5';
+    document.getElementById('admin-reqs-container').innerHTML = '';
+    adminAddReq();
+    document.getElementById('admin-task-code-start').value = '# Напишите решение\n';
+    document.getElementById('admin-tests-container').innerHTML = '';
+    adminAddTest();
+    document.getElementById('admin-delete-btn').style.display = 'none';
+    openModal('olymp-admin-modal');
+}
+
+function adminAddReq() {
+    const container = document.getElementById('admin-reqs-container');
+    const row = document.createElement('div');
+    row.className = 'admin-req-row';
+    row.innerHTML = `<input placeholder="Условие"><button onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+    container.appendChild(row);
+}
+
+function adminAddTest() {
+    const container = document.getElementById('admin-tests-container');
+    const row = document.createElement('div');
+    row.className = 'admin-test-row';
+    row.innerHTML = `<div class="test-fields">
+        <input class="admin-test-inputs" placeholder="Входные (через запятую)">
+        <input class="admin-test-expected" placeholder="Ожидаемый вывод">
+        <button onclick="this.closest('.admin-test-row').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;padding:4px;"><i class="fas fa-times"></i></button>
+    </div>`;
+    container.appendChild(row);
+}
+
+async function adminSaveTask() {
+    const taskId = document.getElementById('admin-task-id').value;
+    const isNew = !taskId;
+    const title = document.getElementById('admin-task-title').value.trim();
+    const category = document.getElementById('admin-task-category').value;
+    const difficulty = document.getElementById('admin-task-difficulty').value;
+    const points = parseInt(document.getElementById('admin-task-points').value) || 0;
+    const coins = parseInt(document.getElementById('admin-task-coins').value) || 0;
+    const reqs = Array.from(document.getElementById('admin-reqs-container').querySelectorAll('.admin-req-row input')).map(i => i.value.trim()).filter(i => i);
+    const codeStart = document.getElementById('admin-task-code-start').value;
+    const testRows = document.querySelectorAll('#admin-tests-container .admin-test-row');
+    const tests = Array.from(testRows).map(row => {
+        const inputs = row.querySelector('.admin-test-inputs').value.split(',').map(s => s.trim()).filter(s => s);
+        const expected = row.querySelector('.admin-test-expected').value;
+        return {inputs, expected_output: expected};
+    });
+    const payload = {title, category, difficulty, points, coins, requirements: reqs, code_start: codeStart, tests};
+    let url, body;
+    if (isNew) {
+        url = '/api/olymp/add_task';
+        body = JSON.stringify(payload);
+    } else {
+        url = '/api/olymp/update_task';
+        body = JSON.stringify({task_id: taskId, ...payload});
+    }
+    try {
+        const resp = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+        const result = await resp.json();
+        if (result.success) {
+            showNotification('Сохранено!', 'success');
+            closeModal('olymp-admin-modal');
+            await loadOlympTasks();
+        } else {
+            showNotification(result.error || 'Ошибка', 'error');
+        }
+    } catch(e) {
+        showNotification('Ошибка соединения', 'error');
+    }
+}
+
+async function adminDeleteTask() {
+    const taskId = document.getElementById('admin-task-id').value;
+    if (!taskId || !confirm('Удалить задачу?')) return;
+    try {
+        const resp = await fetch('/api/olymp/delete_task', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({task_id: taskId})
+        });
+        const result = await resp.json();
+        if (result.success) {
+            showNotification('Удалено', 'success');
+            closeModal('olymp-admin-modal');
+            await loadOlympTasks();
+        } else {
+            showNotification(result.error || 'Ошибка', 'error');
+        }
+    } catch(e) {
+        showNotification('Ошибка соединения', 'error');
+    }
+}
+
+async function openEditCategories() {
+    const body = document.getElementById('olymp-cat-body');
+    let html = '';
+    Object.entries(olympCategories).forEach(([key, meta]) => {
+        html += `<div class="admin-edit-group">
+            <label><i class="${meta.icon}"></i> ${key}</label>
+            <div style="display:flex;gap:6px;">
+                <input class="cat-key-input" value="${key}" readonly style="flex:0 0 100px;opacity:0.6;">
+                <input class="cat-name-input" value="${escapeHtml(meta.name)}" style="flex:1;">
+                <input class="cat-icon-input" value="${escapeHtml(meta.icon)}" placeholder="fas fa-icon" style="flex:0 0 140px;">
+                <button onclick="this.closest('.admin-edit-group').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;"><i class="fas fa-times"></i></button>
+            </div>
+        </div>`;
+    });
+    html += `<button class="btn btn-sm btn-outline" onclick="adminAddCategory()" style="margin-top:8px;"><i class="fas fa-plus"></i> Добавить категорию</button>`;
+    html += `<div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn btn-outline" onclick="closeModal('olymp-cat-modal')">Отмена</button>
+        <button class="btn btn-primary" onclick="adminSaveCategories()"><i class="fas fa-save"></i> Сохранить</button>
+    </div>`;
+    body.innerHTML = html;
+    openModal('olymp-cat-modal');
+}
+
+function adminAddCategory() {
+    const container = document.getElementById('olymp-cat-body');
+    const group = document.createElement('div');
+    group.className = 'admin-edit-group';
+    group.innerHTML = `<label>Новая категория</label>
+        <div style="display:flex;gap:6px;">
+            <input class="cat-key-input" placeholder="id" style="flex:0 0 100px;">
+            <input class="cat-name-input" placeholder="Название" style="flex:1;">
+            <input class="cat-icon-input" placeholder="fas fa-folder" value="fas fa-folder" style="flex:0 0 140px;">
+            <button onclick="this.closest('.admin-edit-group').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;"><i class="fas fa-times"></i></button>
+        </div>`;
+    container.insertBefore(group, container.lastElementChild);
+}
+
+async function adminSaveCategories() {
+    const groups = document.querySelectorAll('#olymp-cat-body .admin-edit-group');
+    const categories = {};
+    groups.forEach(g => {
+        const key = g.querySelector('.cat-key-input').value.trim();
+        const name = g.querySelector('.cat-name-input').value.trim();
+        const icon = g.querySelector('.cat-icon-input').value.trim();
+        if (key && name) categories[key] = {name, icon};
+    });
+    try {
+        const resp = await fetch('/api/olymp/update_categories', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({categories})
+        });
+        const result = await resp.json();
+        if (result.success) {
+            showNotification('Категории сохранены', 'success');
+            closeModal('olymp-cat-modal');
+            await loadOlympTasks();
+        } else {
+            showNotification(result.error || 'Ошибка', 'error');
+        }
+    } catch(e) {
+        showNotification('Ошибка соединения', 'error');
+    }
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}

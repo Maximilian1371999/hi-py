@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% block title %}Hi-Py: Рейды{% endblock %}
+{% block episode %}Рейды{% endblock %}
+{% block content %}
+<style>
+.raid-container { max-width: 1000px; margin: 0 auto; padding: 20px 0; }
+.raid-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; flex-wrap: wrap; gap: 15px; }
+.raid-header h1 { font-size: 32px; background: linear-gradient(135deg, #f9d423, #ff4e50); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.raid-info { font-size: 14px; color: var(--text-gray); background: rgba(255,255,255,0.06); padding: 10px 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1); }
+.raid-info span { color: #f9d423; font-weight: 600; }
+.raid-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.raid-card { position: relative; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 20px; transition: all 0.25s ease; cursor: pointer; }
+.raid-card:hover { border-color: var(--primary-light); background: rgba(255,255,255,0.07); transform: translateY(-2px); }
+.raid-card.solved { border-color: #00e676; background: rgba(0,230,118,0.06); }
+.raid-card-edit-btn { position: absolute; top: 8px; right: 8px; background: none; border: none; color: var(--text-gray); font-size: 13px; cursor: pointer; padding: 4px 6px; border-radius: 6px; opacity: 0; transition: opacity 0.2s, background 0.2s; z-index: 2; line-height: 1; }
+.raid-card:hover .raid-card-edit-btn { opacity: 0.7; }
+.raid-card-edit-btn:hover { opacity: 1 !important; background: rgba(255,255,255,0.08); }
+.raid-card-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.raid-card-title { font-size: 18px; font-weight: 600; color: var(--text-light); }
+.raid-card-diff { font-size: 12px; padding: 3px 10px; border-radius: 20px; font-weight: 500; }
+.raid-card-diff.easy { background: rgba(0,230,118,0.15); color: #00e676; }
+.raid-card-diff.medium { background: rgba(255,193,7,0.15); color: #ffc107; }
+.raid-card-diff.hard { background: rgba(244,67,54,0.15); color: #f44336; }
+.raid-card-desc { font-size: 13px; color: var(--text-gray); line-height: 1.5; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.raid-card-rewards { display: flex; gap: 16px; font-size: 13px; color: var(--text-gray); }
+.raid-card-rewards span { display: flex; align-items: center; gap: 4px; }
+.raid-card-rewards .points { color: #f9d423; }
+.raid-card-rewards .coins { color: #ff9800; }
+.raid-card-solved-badge { font-size: 12px; color: #00e676; font-weight: 600; }
+.raid-card-actions { margin-top: 14px; display: flex; gap: 8px; }
+.raid-card-actions .btn { flex: 1; text-align: center; }
+.raid-empty { text-align: center; padding: 40px; color: var(--text-gray); }
+.raid-admin-bar { display: none; gap: 10px; margin-bottom: 20px; }
+.locked-screen { text-align: center; padding: 80px 20px; }
+.admin-edit-group { margin-bottom: 14px; }
+.admin-edit-group label { display: block; font-size: 13px; color: var(--text-gray); margin-bottom: 4px; font-weight: 500; }
+.admin-edit-group input, .admin-edit-group select, .admin-edit-group textarea { width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(5,9,23,0.6); color: var(--text-light); font-size: 13px; font-family: inherit; }
+.admin-edit-group textarea { min-height: 60px; resize: vertical; }
+.admin-edit-group input:focus, .admin-edit-group select:focus, .admin-edit-group textarea:focus { outline: none; border-color: var(--primary-main); }
+.admin-req-row { display: flex; gap: 6px; margin-bottom: 4px; align-items: center; }
+.admin-req-row input { flex: 1; }
+.admin-req-row button { background: none; border: none; color: var(--error-color); cursor: pointer; padding: 4px; }
+.admin-test-row { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.admin-test-row .test-fields { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-test-row .test-fields input { flex: 1; min-width: 100px; }
+.locked-screen i { font-size: 48px; color: var(--text-gray); margin-bottom: 16px; }
+.locked-screen h2 { font-size: 24px; color: var(--text-light); margin-bottom: 8px; }
+.locked-screen p { color: var(--text-gray); font-size: 14px; }
+</style>
+
+{% if locked %}
+<div class="raid-container">
+  <div class="locked-screen">
+    <i class="fas fa-shield-halved"></i>
+    <h2>Рейдовые задачи</h2>
+    <p>Доступно с рейтингом 1000+</p>
+    <p style="font-size:13px;">Вам не хватает {{ rating_needed }} ⭐</p>
+  </div>
+</div>
+{% else %}
+<div class="raid-container">
+  <div class="raid-header">
+    <h1><i class="fas fa-shield-halved"></i> Рейдовые задачи</h1>
+    <div class="raid-info">⭐ <span id="raid-progress">0/0 (0%)</span></div>
+  </div>
+  <div class="raid-admin-bar" id="raid-admin-bar">
+    <button class="btn btn-sm btn-primary" onclick="openAddRaidTask()"><i class="fas fa-plus"></i> Добавить задачу</button>
+  </div>
+  <div class="raid-grid" id="raid-grid">
+    <div class="raid-empty">Загрузка...</div>
+  </div>
+</div>
+
+<div class="modal" id="raid-admin-modal">
+  <div class="modal-content" style="max-width:700px;">
+    <h3 class="modal-title" id="raid-admin-title"><i class="fas fa-pencil-alt"></i> Редактировать задачу</h3>
+    <button class="close-modal" onclick="closeModal('raid-admin-modal')">&times;</button>
+    <div class="modal-body">
+      <input id="raid-task-id" type="hidden">
+      <div class="admin-edit-group"><label>Название</label><input id="raid-task-title"></div>
+      <div class="admin-edit-group"><label>Описание</label><textarea id="raid-task-description" rows="3"></textarea></div>
+      <div class="admin-edit-group"><label>Сложность</label>
+        <select id="raid-task-difficulty">
+          <option value="easy">Лёгкая</option>
+          <option value="medium">Средняя</option>
+          <option value="hard">Сложная</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:14px;">
+        <div class="admin-edit-group" style="flex:1;"><label>Рейтинг (⭐)</label><input id="raid-task-points" type="number"></div>
+        <div class="admin-edit-group" style="flex:1;"><label>Монеты (🪙)</label><input id="raid-task-coins" type="number"></div>
+      </div>
+      <div class="admin-edit-group"><label>Требования</label><div id="raid-reqs-container"></div>
+        <button class="btn btn-sm btn-outline" onclick="adminAddRaidReq()" style="margin-top:4px;"><i class="fas fa-plus"></i> Добавить требование</button>
+      </div>
+      <div class="admin-edit-group"><label>Код-заготовка</label><textarea id="raid-task-code-start" rows="6"></textarea></div>
+      <div class="admin-edit-group"><label>Тесты</label><div id="raid-tests-container"></div>
+        <button class="btn btn-sm btn-outline" onclick="adminAddRaidTest()" style="margin-top:4px;"><i class="fas fa-plus"></i> Добавить тест</button>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:16px;justify-content:space-between;">
+        <button class="btn btn-outline" style="color:var(--error-color);border-color:rgba(255,123,150,0.3);" id="raid-delete-btn" onclick="adminDeleteRaidTask()" style="display:none;"><i class="fas fa-trash"></i> Удалить задачу</button>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" onclick="closeModal('raid-admin-modal')">Отмена</button>
+          <button class="btn btn-primary" onclick="adminSaveRaidTask()"><i class="fas fa-save"></i> Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="raid-invite-modal">
+  <div class="modal-content" style="max-width:400px;">
+    <h3 class="modal-title"><i class="fas fa-user-friends"></i> Пригласить друзей</h3>
+    <button class="close-modal" onclick="closeModal('raid-invite-modal')">&times;</button>
+    <div class="modal-body" id="raid-invite-body">
+      <p style="color:var(--text-gray);font-size:14px;">Выберите друзей для участия в рейде:</p>
+      <div id="raid-invite-friends" style="margin:12px 0;"></div>
+      <button class="btn btn-primary" onclick="confirmRaidInvite()" style="width:100%;"><i class="fas fa-paper-plane"></i> Пригласить и создать комнату</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let raidTasks = [];
+let isRaidAdmin = false;
+let pendingRaidId = null;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadRaidTasks();
+  if (typeof loadLessonsMenu === 'function') await loadLessonsMenu();
+});
+
+const DIFF_LABELS = { easy: 'Лёгкая', medium: 'Средняя', hard: 'Сложная' };
+
+async function loadRaidTasks() {
+  try {
+    const resp = await fetch('/api/raids/tasks');
+    const data = await resp.json();
+    if (!data.success) return;
+    raidTasks = data.tasks;
+    isRaidAdmin = data.is_admin || false;
+    renderRaidTasks(data);
+    document.getElementById('raid-admin-bar').style.display = isRaidAdmin ? 'flex' : 'none';
+  } catch(e) { console.error(e); }
+}
+
+function renderRaidTasks(data) {
+  const grid = document.getElementById('raid-grid');
+  const completed = data.completed || 0;
+  const total = data.total || 0;
+  document.getElementById('raid-progress').textContent = `${completed}/${total} (${total ? Math.round(completed/total*100) : 0}%)`;
+  if (raidTasks.length === 0) {
+    grid.innerHTML = '<div class="raid-empty">Пока нет рейдовых задач</div>';
+    return;
+  }
+  grid.innerHTML = raidTasks.map(t => {
+    const solved = t.solved;
+    return `<div class="raid-card ${solved ? 'solved' : ''}" onclick="startRaid('${t.id}')">
+      <div class="raid-card-top">
+        <div class="raid-card-title">${escapeHtml(t.title)}</div>
+        <span class="raid-card-diff ${t.difficulty}">${DIFF_LABELS[t.difficulty] || t.difficulty}</span>
+        ${isRaidAdmin ? `<button class="raid-card-edit-btn" onclick="event.stopPropagation();openEditRaidTask('${t.id}')"><i class="fas fa-pencil-alt"></i></button>` : ''}
+      </div>
+      <div class="raid-card-desc">${escapeHtml(t.description || '')}</div>
+      <div class="raid-card-rewards">
+        <span class="points">⭐ ${t.points}</span>
+        <span class="coins">🪙 ${t.coins}</span>
+        ${solved ? '<span class="raid-card-solved-badge">✅ Выполнено</span>' : ''}
+      </div>
+      <div class="raid-card-actions">
+        ${t.active_room_id
+          ? `<button class="btn btn-sm" style="background:rgba(33,150,243,0.2);border-color:rgba(33,150,243,0.4);color:#64b5f6;" onclick="event.stopPropagation();location.href='/raids/${t.active_room_id}'">
+              <i class="fas fa-arrow-right"></i> Продолжить
+            </button>`
+          : `<button class="btn btn-sm ${solved ? 'btn-success' : 'btn-primary'}" onclick="event.stopPropagation();startRaid('${t.id}')">
+              ${solved ? '✅ Выполнено' : '⚔️ Поучаствовать'}
+            </button>`
+        }
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function startRaid(raidId) {
+  if (window.event) window.event.stopPropagation();
+  const task = raidTasks.find(t => t.id === raidId);
+  if (!task) return;
+  if (task.solved) {
+    showNotification('Задача уже выполнена', 'info');
+    return;
+  }
+  pendingRaidId = raidId;
+  try {
+    const resp = await fetch('/api/friends');
+    const data = await resp.json();
+    if (!data.success || !data.friends || data.friends.length === 0) {
+      const r = await fetch('/api/raids/create_room', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({raid_id: raidId, invite_ids: []})
+      });
+      const result = await r.json();
+      if (result.success) window.location.href = `/raids/${result.room_id}`;
+      return;
+    }
+    const eligible = data.friends.filter(f => (f.total_rating || 0) >= 1000);
+    if (eligible.length === 0) {
+      const r = await fetch('/api/raids/create_room', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({raid_id: raidId, invite_ids: []})
+      });
+      const result = await r.json();
+      if (result.success) window.location.href = `/raids/${result.room_id}`;
+      return;
+    }
+    const friendsDiv = document.getElementById('raid-invite-friends');
+    friendsDiv.innerHTML = eligible.map(f => `
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer;">
+        <input type="checkbox" class="raid-invite-checkbox" value="${f.id}">
+        <span>${escapeHtml(f.username)} <span style="color:var(--text-gray);font-size:12px;">⭐${f.total_rating || 0}</span></span>
+      </label>
+    `).join('');
+    openModal('raid-invite-modal');
+  } catch(e) {
+    showNotification('Ошибка загрузки друзей', 'error');
+  }
+}
+
+async function confirmRaidInvite() {
+  const checkboxes = document.querySelectorAll('.raid-invite-checkbox:checked');
+  const inviteIds = Array.from(checkboxes).map(cb => parseInt(cb.value));
+  try {
+    const resp = await fetch('/api/raids/create_room', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({raid_id: pendingRaidId, invite_ids: inviteIds})
+    });
+    const result = await resp.json();
+    if (result.success) {
+      closeModal('raid-invite-modal');
+      window.location.href = `/raids/${result.room_id}`;
+    } else {
+      showNotification(result.error || 'Ошибка', 'error');
+    }
+  } catch(e) {
+    showNotification('Ошибка соединения', 'error');
+  }
+}
+
+function openEditRaidTask(taskId) {
+  const task = raidTasks.find(t => t.id === taskId);
+  if (!task) return;
+  document.getElementById('raid-task-id').value = taskId;
+  document.getElementById('raid-admin-title').textContent = escapeHtml(task.title);
+  document.getElementById('raid-task-title').value = task.title;
+  document.getElementById('raid-task-description').value = task.description || '';
+  document.getElementById('raid-task-difficulty').value = task.difficulty;
+  document.getElementById('raid-task-points').value = task.points;
+  document.getElementById('raid-task-coins').value = task.coins;
+  const reqsContainer = document.getElementById('raid-reqs-container');
+  reqsContainer.innerHTML = '';
+  (task.requirements || []).forEach(r => {
+    const row = document.createElement('div');
+    row.className = 'admin-req-row';
+    row.innerHTML = `<input value="${escapeHtml(r)}"><button onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+    reqsContainer.appendChild(row);
+  });
+  document.getElementById('raid-task-code-start').value = task.code_start || '';
+  const testsContainer = document.getElementById('raid-tests-container');
+  testsContainer.innerHTML = '';
+  (task.tests || [{inputs: [''], expected_output: ''}]).forEach(test => {
+    const row = document.createElement('div');
+    row.className = 'admin-test-row';
+    row.innerHTML = `<div class="test-fields">
+      <input class="admin-test-inputs" value="${escapeHtml(test.inputs.join(', '))}" placeholder="Входные (через запятую)">
+      <input class="admin-test-expected" value="${escapeHtml(test.expected_output)}" placeholder="Ожидаемый вывод">
+      <button onclick="this.closest('.admin-test-row').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;padding:4px;"><i class="fas fa-times"></i></button>
+    </div>`;
+    testsContainer.appendChild(row);
+  });
+  document.getElementById('raid-delete-btn').style.display = '';
+  openModal('raid-admin-modal');
+}
+
+function openAddRaidTask() {
+  document.getElementById('raid-task-id').value = '';
+  document.getElementById('raid-admin-title').textContent = 'Новая задача';
+  document.getElementById('raid-task-title').value = 'Новая задача';
+  document.getElementById('raid-task-description').value = '';
+  document.getElementById('raid-task-difficulty').value = 'medium';
+  document.getElementById('raid-task-points').value = '30';
+  document.getElementById('raid-task-coins').value = '15';
+  document.getElementById('raid-reqs-container').innerHTML = '';
+  adminAddRaidReq();
+  document.getElementById('raid-task-code-start').value = '# Напишите решение\n';
+  document.getElementById('raid-tests-container').innerHTML = '';
+  adminAddRaidTest();
+  document.getElementById('raid-delete-btn').style.display = 'none';
+  openModal('raid-admin-modal');
+}
+
+function adminAddRaidReq() {
+  const container = document.getElementById('raid-reqs-container');
+  const row = document.createElement('div');
+  row.className = 'admin-req-row';
+  row.innerHTML = `<input placeholder="Требование"><button onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+  container.appendChild(row);
+}
+
+function adminAddRaidTest() {
+  const container = document.getElementById('raid-tests-container');
+  const row = document.createElement('div');
+  row.className = 'admin-test-row';
+  row.innerHTML = `<div class="test-fields">
+    <input class="admin-test-inputs" placeholder="Входные (через запятую)">
+    <input class="admin-test-expected" placeholder="Ожидаемый вывод">
+    <button onclick="this.closest('.admin-test-row').remove()" style="background:none;border:none;color:var(--error-color);cursor:pointer;padding:4px;"><i class="fas fa-times"></i></button>
+  </div>`;
+  container.appendChild(row);
+}
+
+async function adminSaveRaidTask() {
+  const taskId = document.getElementById('raid-task-id').value;
+  const isNew = !taskId;
+  const title = document.getElementById('raid-task-title').value.trim();
+  const description = document.getElementById('raid-task-description').value.trim();
+  const difficulty = document.getElementById('raid-task-difficulty').value;
+  const points = parseInt(document.getElementById('raid-task-points').value) || 0;
+  const coins = parseInt(document.getElementById('raid-task-coins').value) || 0;
+  const reqs = Array.from(document.getElementById('raid-reqs-container').querySelectorAll('.admin-req-row input')).map(i => i.value.trim()).filter(i => i);
+  const codeStart = document.getElementById('raid-task-code-start').value;
+  const testRows = document.querySelectorAll('#raid-tests-container .admin-test-row');
+  const tests = Array.from(testRows).map(row => {
+    const inputs = row.querySelector('.admin-test-inputs').value.split(',').map(s => s.trim()).filter(s => s);
+    const expected = row.querySelector('.admin-test-expected').value;
+    return {inputs, expected_output: expected};
+  });
+  const payload = {title, description, difficulty, points, coins, requirements: reqs, code_start: codeStart, tests};
+  const url = isNew ? '/api/raids/add_task' : '/api/raids/update_task';
+  if (!isNew) payload.task_id = taskId;
+  try {
+    const resp = await fetch(url, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const result = await resp.json();
+    if (result.success) {
+      showNotification(isNew ? 'Создано' : 'Сохранено', 'success');
+      closeModal('raid-admin-modal');
+      await loadRaidTasks();
+    } else {
+      showNotification(result.error || 'Ошибка', 'error');
+    }
+  } catch(e) {
+    showNotification('Ошибка соединения', 'error');
+  }
+}
+
+async function adminDeleteRaidTask() {
+  const taskId = document.getElementById('raid-task-id').value;
+  if (!taskId || !confirm('Удалить задачу?')) return;
+  try {
+    const resp = await fetch('/api/raids/delete_task', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({task_id: taskId})
+    });
+    const result = await resp.json();
+    if (result.success) {
+      showNotification('Удалено', 'success');
+      closeModal('raid-admin-modal');
+      await loadRaidTasks();
+    } else {
+      showNotification(result.error || 'Ошибка', 'error');
+    }
+  } catch(e) {
+    showNotification('Ошибка соединения', 'error');
+  }
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+</script>
+{% endif %}
+{% endblock %}

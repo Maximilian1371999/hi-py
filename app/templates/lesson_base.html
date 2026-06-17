@@ -1,0 +1,3429 @@
+{% extends "base.html" %}
+
+{% block title %}Hi-Py: {{ lesson_title }}{% endblock %}
+
+{% block episode %}{{ episode }}{% endblock %}
+
+{% block content %}
+<div class="lesson-navigator" id="lesson-navigator"></div>
+<div id="lesson-content">
+    <div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка урока...</div>
+</div>
+<div class="chat-otlichnikov-wrap">
+    <button class="btn btn-primary" id="chat-otlichnikov-btn">
+        <i class="fas fa-star"></i> ✨ Чат отличников
+    </button>
+    <button class="btn btn-legendary" id="legendary-access-btn" style="display:none;">
+        <i class="fas fa-bolt"></i> Легендарные задания
+    </button>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Переменные для урока
+    let currentLessonData = null;
+    let currentTaskIdForSync = null;
+    const CURRENT_LESSON_ID = {{ lesson_id }};
+    window.CURRENT_LESSON_ID = CURRENT_LESSON_ID;
+
+    function escapeTemplateString(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/\\/g, '\\\\')
+            .replace(/`/g, '\\`')
+            .replace(/\$\{/g, '\\${');
+    }
+
+    function sanitizeTheoryHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value).replace(/\s*style=(['"])\s*display\s*:\s*none;?\s*\1/g, '');
+    }
+
+    window.showNotification = function(text, type = 'info') {
+        const modal = document.getElementById('notification-modal');
+        if (!modal) {
+            alert(text);
+            return;
+        }
+        const title = document.getElementById('notification-title');
+        const msg = document.getElementById('notification-text');
+        if (!title || !msg) return;
+        msg.textContent = text;
+        if (type === 'success') {
+            title.textContent = 'Успех!';
+            title.style.color = 'var(--success-color)';
+        } else if (type === 'error') {
+            title.textContent = 'Ошибка!';
+            title.style.color = 'var(--error-color)';
+        } else {
+            title.textContent = 'Информация';
+            title.style.color = 'var(--primary-light)';
+        }
+        modal.style.display = 'flex';
+    };
+
+    async function loadUserData() {
+        if (!currentUser) return;
+        try {
+            const resp = await fetch(`/api/progress/${CURRENT_LESSON_ID}?t=${Date.now()}`);
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById('username-display').textContent = data.username || 'Гость';
+                document.getElementById('points').textContent = data.points ?? 0;
+                document.getElementById('rating-points-top').textContent = data.total_rating ?? 0;
+                const progress = data.progress ?? 0;
+                const roundedProgress = Math.round(progress);
+                const progressText = `${roundedProgress}%`;
+                document.getElementById('lesson-progress').textContent = progressText;
+                const topProgress = document.getElementById('top-lesson-progress');
+                if (topProgress) topProgress.textContent = progressText;
+                document.getElementById('completed-tasks').textContent = data.completed_tasks ?? 0;
+                document.getElementById('total-tasks').textContent = data.total_tasks ?? 0;
+                document.getElementById('potential-points').textContent = data.potential_points ?? 0;
+                const bar = document.getElementById('progress-bar-fill');
+                if (bar) bar.style.width = `${progress}%`;
+                const topBar = document.getElementById('top-progress-bar-fill');
+                if (topBar) topBar.style.width = `${progress}%`;
+                window.lessonProgress = {
+                    progress: progress,
+                    completed: data.completed_tasks ?? 0,
+                    total: data.total_tasks ?? 0,
+                };
+                if (currentUser) { currentUser.points = data.points; currentUser.total_rating = data.total_rating; }
+                window._purchasedHints = data.purchased_hints || [];
+                if (roundedProgress >= 100) {
+                    if (bar) {
+                        bar.classList.add('gold');
+                        bar.classList.toggle('legendary-bar', roundedProgress >= 120);
+                    }
+                    if (topBar) {
+                        topBar.classList.add('gold');
+                        topBar.classList.toggle('legendary-bar', roundedProgress >= 120);
+                    }
+                    document.getElementById('lesson-progress')?.classList.add('progress-gold-text');
+                    if (topProgress) topProgress.classList.add('progress-gold-text');
+                    updateLegendaryAccessBtn();
+                    if (!window._congratsShown) {
+                        window._congratsShown = true;
+                        setTimeout(() => openModal('lesson-complete-modal'), 500);
+                    }
+                } else {
+                    if (bar) {
+                        bar.classList.remove('gold', 'legendary-bar');
+                    }
+                    if (topBar) {
+                        topBar.classList.remove('gold', 'legendary-bar');
+                    }
+                    document.getElementById('lesson-progress')?.classList.remove('progress-gold-text');
+                    if (topProgress) topProgress.classList.remove('progress-gold-text');
+                }
+            }
+        } catch(e) { console.error(e); }
+    }
+
+    async function loadLesson() {
+        try {
+            const resp = await fetch(`/api/lesson/${CURRENT_LESSON_ID}?t=${Date.now()}`);
+            const data = await resp.json();
+            if (data.success) {
+                currentLessonData = data.lesson;
+                renderLessonContent();
+                applyPurchasedHints();
+            } else {
+                showNotification(data.error || 'Ошибка загрузки урока', 'error');
+                console.error('Lesson API failed:', data);
+            }
+        } catch(e) {
+            console.error('Lesson load error:', e);
+            showNotification('Ошибка загрузки урока: ' + (e.message || e), 'error');
+        }
+    }
+
+    function buildNavigator() {
+      const nav = document.getElementById('lesson-navigator');
+      if (!nav || !currentLessonData) return;
+      const entries = [];
+      entries.push({ id: 'theory-section', title: 'Теория', icon: '📖' });
+      const tasks = currentLessonData.tasks || {};
+      Object.keys(tasks).forEach(taskId => {
+        const task = tasks[taskId];
+        const isFillGaps = task.code_template && task.gaps;
+        const isFixCode = task.broken_code;
+        let icon = '💻';
+        let sectionId = '';
+        if (isFillGaps) { icon = '🧩'; sectionId = 'fill_gaps-' + taskId; }
+        else if (isFixCode) { icon = '🔧'; sectionId = 'fix_code-' + taskId; }
+        else { icon = '💻'; sectionId = 'section-code-' + taskId; }
+        entries.push({ id: sectionId, title: task.title || ('Задание ' + taskId), icon: icon });
+      });
+      if (currentLessonData.matching) {
+        entries.push({ id: 'matching-section', title: 'Сопоставление', icon: '🔗' });
+      }
+      if (currentLessonData.quiz) {
+        entries.push({ id: 'quiz-section', title: 'Тест', icon: '📝' });
+      }
+      if (entries.length <= 1 || (entries.length === 1 && entries[0].id === 'theory-section')) { nav.style.display = 'none'; return; }
+      nav.style.display = '';
+      nav.innerHTML = entries.map(function(e) {
+        return '<div class="lesson-navigator-item" data-target="' + e.id + '">' +
+          '<span class="nav-icon">' + e.icon + '</span>' +
+          '<span class="nav-title">' + escapeTemplateString(e.title) + '</span>' +
+        '</div>';
+      }).join('');
+      nav.innerHTML += entries.map(function() {
+        return '<div class="lesson-navigator-dot"></div>';
+      }).join('');
+      nav.querySelectorAll('.lesson-navigator-item').forEach(function(item) {
+        item.addEventListener('click', function(e) {
+          e.stopPropagation();
+          var targetId = this.dataset.target;
+          var el = document.getElementById(targetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+      var navCollapseTimer = null;
+      nav.addEventListener('mouseleave', function() {
+        navCollapseTimer = setTimeout(function() {
+          nav.style.pointerEvents = 'none';
+          setTimeout(function() { nav.style.pointerEvents = ''; }, 300);
+        }, 1500);
+      });
+      nav.addEventListener('mouseenter', function() {
+        if (navCollapseTimer) { clearTimeout(navCollapseTimer); navCollapseTimer = null; }
+      });
+    }
+
+    function setActiveNavSection(targetId) {
+      var nav = document.getElementById('lesson-navigator');
+      if (!nav) return;
+      var items = nav.querySelectorAll('.lesson-navigator-item');
+      var dots = nav.querySelectorAll('.lesson-navigator-dot');
+      items.forEach(function(item, idx) {
+        var isActive = item.dataset.target === targetId;
+        item.classList.toggle('active', isActive);
+        if (dots[idx]) dots[idx].classList.toggle('active', isActive);
+      });
+    }
+
+    function setupNavigatorObserver() {
+      var nav = document.getElementById('lesson-navigator');
+      if (!nav || nav.style.display === 'none') return;
+      var items = nav.querySelectorAll('.lesson-navigator-item');
+      var targets = [];
+      items.forEach(function(item) {
+        var el = document.getElementById(item.dataset.target);
+        if (el) targets.push(el);
+      });
+      if (targets.length === 0) return;
+
+      // Set first entry active by default
+      if (items.length > 0) setActiveNavSection(items[0].dataset.target);
+
+      var observer = new IntersectionObserver(function(entries) {
+        var bestEntry = null;
+        var bestRatio = 0;
+        entries.forEach(function(entry) {
+          if (entry.intersectionRatio > bestRatio) {
+            bestRatio = entry.intersectionRatio;
+            bestEntry = entry;
+          }
+        });
+        if (bestEntry) {
+          setActiveNavSection(bestEntry.target.id);
+        }
+      }, { threshold: [0, 0.25, 0.5, 0.75, 1], rootMargin: '-60px 0px 0px 0px' });
+      targets.forEach(function(el) { observer.observe(el); });
+    }
+
+    function autoResize(el) {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+    }
+
+    function initAutoResizeEditors() {
+      document.querySelectorAll('.code-editor').forEach(function(el) {
+        autoResize(el);
+        el.addEventListener('input', function() { autoResize(this); });
+      });
+    }
+
+    window.copyCode = function(editorId) {
+      var el = document.getElementById(editorId);
+      if (!el) return;
+      navigator.clipboard.writeText(el.value).then(function() {
+        showNotification('Код скопирован в буфер обмена', 'success');
+      }).catch(function() {
+        showNotification('Ошибка копирования', 'error');
+      });
+    };
+
+    window.downloadCode = function(editorId) {
+      var el = document.getElementById(editorId);
+      if (!el) return;
+      var blob = new Blob([el.value], { type: 'text/x-python' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = editorId + '.py';
+      a.click();
+      URL.revokeObjectURL(url);
+      showNotification('Файл ' + editorId + '.py скачан', 'success');
+    };
+
+    function renderLessonContent() {
+        const container = document.getElementById('lesson-content');
+        if (!currentLessonData) return;
+
+        // Защита от отсутствия данных
+        if (!currentLessonData.tasks) {
+            container.innerHTML = '<div class="error">Ошибка: урок не содержит заданий</div>';
+            return;
+        }
+
+        let html = '';
+        const isAdmin = (currentUser && currentUser.username === 'test');
+
+        const lessonTitleElement = document.getElementById('lesson-title-text');
+        if (lessonTitleElement && currentLessonData.title) {
+            lessonTitleElement.textContent = currentLessonData.title;
+        }
+        const episodeElement = document.getElementById('episode-text');
+        if (episodeElement && currentLessonData.episode) {
+            episodeElement.textContent = currentLessonData.episode;
+        }
+        const episodeInline = document.getElementById('episode-text-inline');
+        if (episodeInline && currentLessonData.episode) {
+            episodeInline.textContent = currentLessonData.episode;
+        }
+
+        // ---------- ТЕОРИЯ (диалоги) ----------
+        html += `<section class="lesson-section" id="theory-section">
+                <div class="lesson-header-row">
+                    <div class="lesson-header-left">
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <h1 class="lesson-page-title" id="lesson-title-text">${escapeTemplateString(currentLessonData.title)}</h1>
+                            ${isAdmin ? '<button class="edit-task-title-btn" id="edit-lesson-title-btn"><i class="fas fa-pencil-alt"></i></button>' : ''}
+                        </div>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <h2 class="section-title" style="border:none;padding:0;margin:8px 0 0 0;"><i class="fas fa-book-open"></i> <span id="episode-text-inline">${escapeTemplateString(currentLessonData.episode)}</span></h2>
+                            ${isAdmin ? '<button class="edit-task-title-btn" id="edit-episode-inline-btn"><i class="fas fa-pencil-alt"></i></button>' : ''}
+                        </div>
+                    </div>
+                    <div class="lesson-header-right">
+                        <span class="difficulty-badge" id="lesson-difficulty-text"><i class="fas fa-star"></i> ${escapeTemplateString(currentLessonData.difficulty)}</span>
+                        ${isAdmin ? '<button class="edit-task-title-btn edit-difficulty-btn" id="edit-difficulty-btn" style="margin-left:6px;font-size:14px;"><i class="fas fa-pencil-alt"></i></button>' : ''}
+                    </div>
+                </div>
+                <div class="dialogue">`;
+
+        if (currentLessonData.dialogue && currentLessonData.dialogue.length) {
+            currentLessonData.dialogue.forEach((d, idx) => {
+                let imgHtml = d.image ? `<div class="dialogue-image"><img src="${d.image}" alt="иллюстрация" loading="lazy"></div>` : '';
+                const characterClass = d.character || 'narrator';
+                const characterName = {
+                    captain: 'Капитан',
+                    gennadiy: 'Геннадий',
+                    victor: 'Виктор',
+                    narrator: 'Рассказчик'
+                }[characterClass] || 'Персонаж';
+                const characterEmoji = {
+                    captain: '🧑‍✈️',
+                    gennadiy: '👨‍🚀',
+                    victor: '🤕',
+                    narrator: '🗣️'
+                }[characterClass] || '👤';
+
+                html += `<div class="dialogue-item" data-dialogue-index="${idx}" data-task-id="null" data-character="${characterClass}">
+                    <div class="character ${characterClass}">
+                        <div class="character-icon">${characterEmoji}</div>
+                        <div class="character-text">
+                            <div class="character-name">${escapeTemplateString(characterName)}</div>
+                            <div class="dialogue-text">${escapeTemplateString(d.text)}</div>
+                            ${isAdmin ? `<button class="edit-dialogue-btn" data-dialogue-index="${idx}" data-task-id="null"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                            ${isAdmin ? `<button class="delete-dialogue-btn" data-dialogue-index="${idx}" data-task-id="null"><i class="fas fa-trash-alt"></i></button>` : ''}
+                            ${imgHtml}
+                        </div>
+                    </div>
+                </div>`;
+            });
+        }
+        html += `${isAdmin ? '<button class="btn btn-outline btn-sm add-dialogue-btn" data-task-id="null" type="button">Добавить новый чат</button>' : ''}`;
+        html += '</div>';
+
+        const theoryHtml = sanitizeTheoryHtml(currentLessonData.theory || '');
+        const theorySegments = theoryHtml.split(/(<pre[^>]*>[\s\S]*?<\/pre>)/i);
+        html += '<div class="theory-content">';
+        theorySegments.forEach((segment, segIdx) => {
+            if (!segment.trim()) return;
+            if (/^<pre/i.test(segment)) {
+                html += segment;
+            } else {
+                html += `<div class="theory-text-segment" data-segment="${segIdx}">${segment}`;
+                if (isAdmin) {
+                    html += `<button class="edit-theory-segment-btn" data-segment="${segIdx}"><i class="fas fa-pencil-alt"></i></button>`;
+                }
+                html += '</div>';
+            }
+        });
+        html += '</div></section>';
+
+        // ---------- ЗАДАНИЯ ----------
+        const tasks = currentLessonData.tasks;
+        for (const [taskId, task] of Object.entries(tasks)) {
+            // ---------- FILL GAPS (вставка пропущенных команд) ----------
+            if (task.code_template && task.gaps) {
+                html += '<section class="lesson-section" id="fill_gaps-' + taskId + '"><div class="fill-gaps-section" data-task-id="' + taskId + '">';
+
+                // Заголовок с ценой
+                html += `<h2 class="section-title" data-task-id="${taskId}"><i class="fas fa-puzzle-piece"></i> <span class="section-title-text">${escapeTemplateString(task.title)}</span>${isAdmin ? `<button class="edit-section-title-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}<div class="task-points"><i class="fas fa-coins coin-icon"></i> <span class="points-value">${task.points}</span> 🪙${isAdmin ? `<button class="edit-task-points-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}</div></h2>`;
+
+                // Диалог
+                if (task.dialog && task.dialog.length) {
+                    html += '<div class="dialogue">';
+                    task.dialog.forEach((d, idx) => {
+                        const characterClass = d.character || 'narrator';
+                        const characterName = { captain: 'Капитан', gennadiy: 'Геннадий', victor: 'Виктор', narrator: 'Рассказчик' }[characterClass] || 'Персонаж';
+                        const characterEmoji = { captain: '🧑‍✈️', gennadiy: '👨‍🚀', victor: '🤕', narrator: '🗣️' }[characterClass] || '👤';
+                        let imgH = d.image ? `<div class="dialogue-image"><img src="${d.image}" alt="иллюстрация" loading="lazy"></div>` : '';
+                        html += `<div class="dialogue-item" data-dialogue-index="${idx}" data-task-id="${taskId}" data-character="${characterClass}">
+                            <div class="character ${characterClass}">
+                                <div class="character-icon">${characterEmoji}</div>
+                                <div class="character-text">
+                                    <div class="character-name">${escapeTemplateString(characterName)}</div>
+                                    <div class="dialogue-text">${escapeTemplateString(d.text)}</div>
+                                    ${isAdmin ? `<button class="edit-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                                    ${isAdmin ? `<button class="delete-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-trash-alt"></i></button>` : ''}
+                                    ${imgH}
+                                </div>
+                            </div>
+                        </div>`;
+                    });
+                    html += `${isAdmin ? '<button class="btn btn-outline btn-sm add-dialogue-btn" data-task-id="' + taskId + '" type="button">Добавить новый чат</button>' : ''}`;
+                    html += '</div>';
+                }
+
+                // Описание
+                html += `<p class="fill-gaps-desc">${escapeTemplateString(task.description)}</p>`;
+
+                // Заголовок блока кода
+                html += `<p style="color:var(--secondary-b-light);font-weight:600;margin-bottom:12px;"><i class="fas fa-terminal"></i> Как должна работать программа:</p>`;
+
+                // Код с пропусками
+                let codeDisplay = escapeTemplateString(task.code_template);
+                html += '<div class="fill-gaps-code">';
+                const parts = codeDisplay.split(/(\[gap\d+\])/g);
+                for (let pi = 0; pi < parts.length; pi++) {
+                    const part = parts[pi];
+                    const gapMatch = part.match(/^\[gap(\d+)\]$/);
+                    if (gapMatch) {
+                        const gapId = 'gap' + gapMatch[1];
+                        html += `<input type="text" class="fill-gap-input" data-gap-id="${gapId}" autocomplete="off">`;
+                    } else {
+                        html += `<span class="fill-gap-text">${part}</span>`;
+                    }
+                }
+                html += '</div>';
+
+                // Кнопка отправки
+                html += `<div class="editor-footer">
+                    <button class="btn-run fill-gaps-submit-btn" onclick="submitFillGaps('${taskId}')" style="flex:1;"><i class="fas fa-paper-plane"></i> Отправить на проверку</button>
+                </div>`;
+                html += `<div class="fill-gaps-result-msg" id="fill-gaps-result-${taskId}"></div>`;
+                html += '</div></section>';
+                continue;
+            }
+
+            // ---------- ПОЧИНИ КОД ----------
+            if (task.broken_code) {
+                html += '<section class="lesson-section" id="fix_code-' + taskId + '"><div class="fix-code-section" data-task-id="' + taskId + '">';
+
+                // Заголовок
+                html += `<h2 class="section-title" data-task-id="${taskId}"><i class="fas fa-tools"></i> <span class="section-title-text">${escapeTemplateString(task.title)}</span>${isAdmin ? `<button class="edit-section-title-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}<div class="task-points"><i class="fas fa-coins coin-icon"></i> <span class="points-value">${task.points}</span> 🪙${isAdmin ? `<button class="edit-task-points-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}</div></h2>`;
+
+                // Диалог
+                if (task.dialog && task.dialog.length) {
+                    html += '<div class="dialogue">';
+                    task.dialog.forEach((d, idx) => {
+                        const characterClass = d.character || 'narrator';
+                        const characterName = { captain: 'Капитан', gennadiy: 'Геннадий', victor: 'Виктор', narrator: 'Рассказчик' }[characterClass] || 'Персонаж';
+                        const characterEmoji = { captain: '🧑‍✈️', gennadiy: '👨‍🚀', victor: '🤕', narrator: '🗣️' }[characterClass] || '👤';
+                        let imgH = d.image ? `<div class="dialogue-image"><img src="${d.image}" alt="иллюстрация" loading="lazy"></div>` : '';
+                        html += `<div class="dialogue-item" data-dialogue-index="${idx}" data-task-id="${taskId}" data-character="${characterClass}">
+                            <div class="character ${characterClass}">
+                                <div class="character-icon">${characterEmoji}</div>
+                                <div class="character-text">
+                                    <div class="character-name">${escapeTemplateString(characterName)}</div>
+                                    <div class="dialogue-text">${escapeTemplateString(d.text)}</div>
+                                    ${isAdmin ? `<button class="edit-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                                    ${isAdmin ? `<button class="delete-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-trash-alt"></i></button>` : ''}
+                                    ${imgH}
+                                </div>
+                            </div>
+                        </div>`;
+                    });
+                    html += `${isAdmin ? '<button class="btn btn-outline btn-sm add-dialogue-btn" data-task-id="' + taskId + '" type="button">Добавить новый чат</button>' : ''}`;
+                    html += '</div>';
+                }
+
+                // Описание
+                html += `<p class="fix-code-desc">${escapeTemplateString(task.description)}</p>`;
+
+                // Входные данные
+                html += `<div class="code-editor-header">
+                    <span class="code-editor-header-label"><i class="fas fa-keyboard"></i> Входные данные</span>
+                    <input id="fix-code-inputs-${taskId}" class="code-editor-header-input" placeholder="Например: 5" value="${task.tests && task.tests.length ? task.tests[0].inputs.join(', ') : ''}">
+                </div>`;
+
+                // Код с ошибками
+                html += `<div style="position:relative;">
+                    <textarea class="code-editor fix-code-editor" id="fix-code-${taskId}" spellcheck="false">${escapeTemplateString(task.broken_code)}</textarea>
+                    <div class="code-toolbar">
+                        <button class="code-toolbar-btn" onclick="copyCode('fix-code-${taskId}')" title="Копировать код"><i class="fas fa-copy"></i></button>
+                        <button class="code-toolbar-btn" onclick="downloadCode('fix-code-${taskId}')" title="Скачать .py"><i class="fas fa-download"></i></button>
+                    </div>
+                </div>`;
+
+                // Кнопки
+                html += `<div class="editor-footer">
+                    <button class="btn-run" onclick="runFixCode('${taskId}')" style="flex:1;"><i class="fas fa-play"></i> Запустить код</button>
+                    <button class="btn-run btn-submit-task" onclick="submitFixCode('${taskId}')" style="flex:2; margin-left:10px;"><i class="fas fa-paper-plane"></i> Отправить на проверку</button>
+                </div>`;
+
+                // Результат
+                html += `<div class="fix-code-errors" id="fix-code-errors-${taskId}" style="display:none;"></div>`;
+                html += `<div class="output" id="fix-code-output-${taskId}">Результат появится после запуска...</div>`;
+                html += '</div></section>';
+                continue;
+            }
+
+            // ---------- ОБЫЧНОЕ ЗАДАНИЕ С КОДОМ ----------
+            html += `<section class="lesson-section" id="section-code-${taskId}">
+                <h2 class="section-title" data-task-id="${taskId}"><i class="fas fa-code"></i> <span class="section-title-text">${escapeTemplateString(task.title)}</span>${isAdmin ? `<button class="edit-section-title-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}<div class="task-points"><i class="fas fa-coins coin-icon"></i> <span class="points-value">${task.points}</span> 🪙${isAdmin ? `<button class="edit-task-points-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}</div></h2>`;
+
+            html += '<div class="practice-task">';
+
+            if (task.dialog && task.dialog.length) {
+                html += '<div class="dialogue">';
+                task.dialog.forEach((d, idx) => {
+                    let imgHtml = d.image ? `<div class="dialogue-image"><img src="${d.image}" alt="иллюстрация" loading="lazy"></div>` : '';
+                    const characterClass = d.character || 'narrator';
+                    const characterName = {
+                        captain: 'Капитан',
+                        gennadiy: 'Геннадий',
+                        victor: 'Виктор',
+                        narrator: 'Рассказчик'
+                    }[characterClass] || 'Персонаж';
+                    const characterEmoji = {
+                        captain: '🧑‍✈️',
+                        gennadiy: '👨‍🚀',
+                        victor: '🤕',
+                        narrator: '🗣️'
+                    }[characterClass] || '👤';
+
+                    html += `<div class="dialogue-item" data-dialogue-index="${idx}" data-task-id="${taskId}" data-character="${characterClass}">
+                        <div class="character ${characterClass}">
+                            <div class="character-icon">${characterEmoji}</div>
+                            <div class="character-text">
+                                <div class="character-name">${escapeTemplateString(characterName)}</div>
+                                <div class="dialogue-text">${escapeTemplateString(d.text)}</div>
+                                ${isAdmin ? `<button class="edit-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                                ${isAdmin ? `<button class="delete-dialogue-btn" data-dialogue-index="${idx}" data-task-id="${taskId}"><i class="fas fa-trash-alt"></i></button>` : ''}
+                                ${imgHtml}
+                            </div>
+                        </div>
+                    </div>`;
+                });
+                html += `${isAdmin ? `<button class="btn btn-outline btn-sm add-dialogue-btn" data-task-id="${taskId}" type="button">Добавить новый чат</button>` : ''}`;
+                html += '</div>';
+            }
+
+            if (task.theory) {
+                const taskTheoryHtml = sanitizeTheoryHtml(task.theory);
+                const taskSegments = taskTheoryHtml.split(/(<pre[^>]*>[\s\S]*?<\/pre>)/i);
+                html += '<div class="theory-content" style="margin-bottom:20px;">';
+                taskSegments.forEach((seg, si) => {
+                    if (!seg.trim()) return;
+                    if (/^<pre/i.test(seg)) {
+                        html += seg;
+                    } else {
+                        html += `<div class="theory-text-segment" data-task-id="${taskId}" data-tsegment="${si}">${seg}`;
+                        if (isAdmin) {
+                            html += `<button class="edit-theory-segment-btn" data-task-id="${taskId}" data-tsegment="${si}"><i class="fas fa-pencil-alt"></i></button>`;
+                        }
+                        html += '</div>';
+                    }
+                });
+                html += '</div>';
+            }
+
+            if (task.image) {
+                html += `<div class="task-image"><img src="${task.image}" alt="Иллюстрация к заданию" loading="lazy"></div>`;
+            }
+
+            html += `<p class="task-description">
+                <span class="task-description-text">${escapeTemplateString(task.description)}</span>
+                ${isAdmin ? `<button class="edit-task-desc-btn" data-task-id="${taskId}"><i class="fas fa-pencil-alt"></i></button>` : ''}
+            </p>
+            <p><strong>Требования:</strong></p>
+            <ul class="requirements-list" data-task-id="${taskId}">
+                ${(task.requirements || []).map((req, idx) => `
+                    <li>
+                        <span class="req-text">${escapeTemplateString(req)}</span>
+                        ${isAdmin ? `<span class="req-actions"><button class="edit-req-btn" data-task-id="${taskId}" data-req-index="${idx}"><i class="fas fa-pencil-alt"></i></button><button class="delete-req-btn" data-task-id="${taskId}" data-req-index="${idx}"><i class="fas fa-trash-alt"></i></button></span>` : ''}
+                    </li>
+                `).join('')}
+                ${isAdmin ? `<button class="add-req-btn" data-task-id="${taskId}"><i class="fas fa-plus"></i> Добавить требование</button>` : ''}
+            </ul>
+                    <div class="code-editor-header">
+                        <span class="code-editor-header-label"><i class="fas fa-keyboard"></i> Входные данные</span>
+                        <input id="run-code-inputs-${taskId}" class="code-editor-header-input" placeholder="Например: 1, 2, 3" value="${task.tests && task.tests.length ? task.tests[0].inputs.join(', ') : ''}">
+                    </div>
+                    <div style="position:relative;">
+                        <textarea class="code-editor" id="code-${taskId}" placeholder="Напишите здесь свой код...">${escapeTemplateString(task.code_start)}</textarea>
+                        <div class="code-toolbar">
+                            <button class="code-toolbar-btn" onclick="copyCode('code-${taskId}')" title="Копировать код"><i class="fas fa-copy"></i></button>
+                            <button class="code-toolbar-btn" onclick="downloadCode('code-${taskId}')" title="Скачать .py"><i class="fas fa-download"></i></button>
+                        </div>
+                    </div>
+                    <div class="editor-footer">
+                        <button class="btn-run" onclick="runCodeInline('${taskId}')" style="flex:1;"><i class="fas fa-play"></i> Запустить код</button>
+                        <button class="btn-run btn-submit-task" onclick="submitTask('${taskId}')" style="flex:2; margin-left:10px;"><i class="fas fa-paper-plane"></i> Отправить на проверку</button>
+                        ${task.hint ? `<button class="btn-run btn-hint" id="hint-${taskId}" onclick="openHint('${taskId}')" style="flex:1; margin-left:10px;"><i class="fas fa-lightbulb"></i> Подсказка</button>` : ''}
+                        <button class="btn-run btn-discuss" id="discuss-${taskId}" onclick="openTaskComments('${taskId}')" style="flex:1; margin-left:10px; display:none;"><i class="fas fa-comments"></i> Обсудить</button>
+                    </div>
+                    <div class="output" id="output-${taskId}">Здесь будет результат выполнения вашего кода...</div>
+                </div>
+            </section>`;
+        }
+
+        // ---------- ТЕСТ ----------
+        if (currentLessonData.quiz) {
+            const quiz = currentLessonData.quiz;
+
+            if (currentLessonData.quiz_dialogue && currentLessonData.quiz_dialogue.length) {
+                html += '<section class="lesson-section"><div class="dialogue">';
+                currentLessonData.quiz_dialogue.forEach((d, idx) => {
+                    const characterClass = d.character || 'narrator';
+                    const characterName = { captain:'Капитан', gennadiy:'Геннадий', victor:'Виктор', narrator:'Рассказчик' }[characterClass] || 'Персонаж';
+                    const characterEmoji = { captain:'🧑‍✈️', gennadiy:'👨‍🚀', victor:'🤕', narrator:'🗣️' }[characterClass] || '👤';
+                    html += `<div class="dialogue-item" data-character="${characterClass}">
+                        <div class="character ${characterClass}">
+                            <div class="character-icon">${characterEmoji}</div>
+                            <div class="character-text">
+                                <div class="character-name">${escapeTemplateString(characterName)}</div>
+                                <div class="dialogue-text">${escapeTemplateString(d.text)}</div>
+                            </div>
+                        </div>
+                    </div>`;
+                });
+                html += '</div></section>';
+            }
+
+            // MATCHING
+            if (currentLessonData.matching) {
+                const m = currentLessonData.matching;
+                html += `<section class="lesson-section matching-section" id="matching-section">
+                    <h2 class="section-title"><i class="fas fa-puzzle-piece"></i> ${escapeTemplateString(m.title)}</h2>
+                    <div class="matching-container" id="matching-container">
+                        <div class="matching-columns">
+                            <div class="matching-col left-col">
+                                <div class="matching-col-header">${escapeTemplateString(m.left_column)}</div>
+                                <div class="matching-items" id="matching-left">`;
+                if (m.pairs && m.pairs.length) {
+                    m.pairs.forEach(p => {
+                        html += `<div class="matching-item" data-pair-id="${p.id}" data-side="left" onclick="matchingClickLeft('${p.id}')">
+                            <span class="matching-item-text">${escapeTemplateString(p.left)}</span>
+                            ${isAdmin ? `<button class="edit-matching-item-btn" onclick="event.stopPropagation();editMatchingItem('${p.id}','left')"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                        </div>`;
+                    });
+                }
+                html += `${isAdmin ? '<button class="btn btn-outline btn-sm add-matching-pair-btn" onclick="openAddMatchingPair()" style="margin-top:10px;width:100%;"><i class="fas fa-plus"></i> Добавить пару</button>' : ''}</div></div>
+                            <div class="matching-col right-col">
+                                <div class="matching-col-header">${escapeTemplateString(m.right_column)}</div>
+                                <div class="matching-items" id="matching-right">`;
+                const shuffled = m.pairs ? [...m.pairs].sort(() => Math.random() - 0.5) : [];
+                shuffled.forEach(p => {
+                    html += `<div class="matching-item" data-pair-id="${p.id}" data-side="right" onclick="matchingClickRight('${p.id}')">
+                        <span class="matching-item-text">${escapeTemplateString(p.right)}</span>
+                        ${isAdmin ? `<button class="edit-matching-item-btn" onclick="event.stopPropagation();editMatchingItem('${p.id}','right')"><i class="fas fa-pencil-alt"></i></button>` : ''}
+                    </div>`;
+                });
+                html += `</div></div>
+                        </div>
+                        <div class="matching-status" id="matching-status"></div>
+                        <div class="matching-actions">
+                            <button class="btn-submit" onclick="submitMatching()" style="font-size:16px;padding:14px 30px;margin-top:0;"><i class="fas fa-check"></i> Завершить</button>
+                            <button class="btn-run" onclick="resetMatching()" id="matching-reset-btn"><i class="fas fa-redo"></i> Сбросить</button>
+                        </div>
+                    </div>
+            </section>`;
+            }
+
+            if (currentLessonData.quiz_theory) {
+                const theoryHtmlQuiz = sanitizeTheoryHtml(currentLessonData.quiz_theory);
+                const segmentsQuiz = theoryHtmlQuiz.split(/(<pre[^>]*>[\s\S]*?<\/pre>)/i);
+                html += '<section class="lesson-section"><div class="theory-content" style="margin-bottom:20px;">';
+                segmentsQuiz.forEach((seg, si) => {
+                    if (!seg.trim()) return;
+                    if (/^<pre/i.test(seg)) {
+                        html += seg;
+                    } else {
+                        html += `<div class="theory-text-segment" data-quiz-theory="${si}">${seg}</div>`;
+                    }
+                });
+                html += '</div></section>';
+            }
+
+            html += `<section class="lesson-section" id="quiz-section">
+                <div class="test-header-row">
+                    <h2 class="section-title"><i class="fas fa-question-circle"></i> Контрольный тест</h2>
+                </div>
+                <div id="quiz-container">`;
+
+            const questions = quiz.questions || [];
+            if (isAdmin) {
+                html += `<div id="quiz-admin-view">`;
+                questions.forEach((q, idx) => {
+                    const answers = q.answers || [];
+                    html += `<div class="quiz-question" data-question-id="${escapeTemplateString(q.id)}">
+                                <div class="question-header">
+                                    <div class="question-number">${idx+1}.</div>
+                                    <div class="question-text" data-q-index="${idx}">${escapeTemplateString(q.question)}</div>
+                                    <button class="edit-question-btn" data-q-id="${escapeTemplateString(q.id)}" data-q-index="${idx}"><i class="fas fa-pencil-alt"></i></button>
+                                </div>
+                                <div class="options">`;
+                    answers.forEach((ans, ansIdx) => {
+                        html += `<label class="option" data-q-id="${escapeTemplateString(q.id)}" data-ans-index="${ansIdx}">
+                                    <input type="radio" name="${escapeTemplateString(q.id)}" value="${ansIdx}">
+                                    <span class="radio-custom"></span>
+                                    <span class="option-text">${escapeTemplateString(ans)}</span>
+                                    <button class="edit-answer-btn" data-q-id="${escapeTemplateString(q.id)}" data-ans-index="${ansIdx}"><i class="fas fa-pencil-alt"></i></button>
+                                </label>`;
+                    });
+                    html += `</div></div>`;
+                });
+                html += `<button class="btn btn-outline btn-sm add-quiz-question-btn" type="button">Добавить вопрос</button>
+                        <button class="btn-submit" onclick="submitQuiz()" style="margin-top:20px;"><i class="fas fa-trophy"></i> Завершить тест и получить награду!</button>
+                    </div>`;
+            } else {
+                html += `<div id="quiz-start-view">
+                        <div style="text-align:center;">
+                            <p style="font-size:18px;margin-bottom:24px;">Проверьте свои знания! Вас ждёт ${questions.length} ${declOfNum(questions.length, ['вопрос', 'вопроса', 'вопросов'])}.</p>
+                            <button class="btn-submit" onclick="startQuiz()"><i class="fas fa-play"></i> Начать тест</button>
+                        </div>
+                    </div>
+                    <div id="quiz-questions-view" style="display:none;">
+                        <div class="quiz-progress" id="quiz-progress"></div>
+                        <div id="quiz-question-card"></div>
+                    </div>
+                    <div id="quiz-result-view" style="display:none;"></div>`;
+            }
+            html += `</div></section>`;
+        }
+
+        container.innerHTML = html;
+        document.querySelectorAll('.theory-text pre').forEach(pre => {
+            pre.style.display = 'block';
+        });
+
+        initAutoResizeEditors();
+
+        if (isAdmin) {
+            initDialogueEditing();
+            initContentEditing();
+            initQuizEditing();
+        }
+        if (currentUser) {
+            checkCompletedTasks();
+        }
+    }
+
+    // Вспомогательные функции (без изменений, кроме добавленных проверок в renderLessonContent)
+    function getTheoryHtmlFromDom() {
+        const content = document.querySelector('.theory-content');
+        if (!content) return '';
+        const segments = [];
+        for (const child of content.childNodes) {
+            if (child.nodeType === 1) {
+                if (child.classList && child.classList.contains('theory-text-segment')) {
+                    const clone = child.cloneNode(true);
+                    clone.querySelectorAll('.edit-theory-segment-btn').forEach(el => el.remove());
+                    clone.querySelectorAll('.edit-code-block-btn, .code-block-edit-wrapper').forEach(el => el.remove());
+                    segments.push(clone.innerHTML.trim());
+                } else if (child.matches && child.matches('pre.code-block, .code-block-wrapper')) {
+                    const pre = child.matches('pre') ? child : child.querySelector('pre');
+                    if (pre) segments.push(pre.outerHTML.trim());
+                    else segments.push(child.outerHTML.trim());
+                }
+            }
+        }
+        return segments.join('\n');
+    }
+
+    async function saveTheoryFromDom() {
+        const newTheory = getTheoryHtmlFromDom();
+        const resp = await fetch('/api/update_theory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, new_theory: newTheory })
+        });
+        const data = await resp.json();
+        if (data.success) {
+            currentLessonData.theory = data.new_theory;
+            showNotification('Теория обновлена', 'success');
+            return true;
+        }
+        showNotification(data.error, 'error');
+        return false;
+    }
+
+    function initTheorySegmentEditing() {
+        document.querySelectorAll('.edit-theory-segment-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const segDiv = btn.closest('.theory-text-segment');
+                const oldHtml = segDiv.innerHTML.replace(/<button[^>]*edit-theory-segment-btn[^>]*>.*?<\/button>/i, '').trim();
+                const textarea = document.createElement('textarea');
+                textarea.value = oldHtml;
+                textarea.classList.add('edit-textarea');
+                textarea.rows = 6;
+                const saveBtn = document.createElement('button');
+                saveBtn.textContent = 'Сохранить';
+                saveBtn.classList.add('btn', 'btn-sm', 'btn-primary', 'edit-save-btn');
+                const cancelBtn = document.createElement('button');
+                cancelBtn.textContent = 'Отмена';
+                cancelBtn.classList.add('btn', 'btn-sm', 'btn-outline', 'edit-cancel-btn');
+                segDiv.querySelectorAll('button, textarea').forEach(el => el.style.display = 'none');
+                segDiv.appendChild(textarea);
+                segDiv.appendChild(saveBtn);
+                segDiv.appendChild(cancelBtn);
+
+                const cleanup = () => {
+                    textarea.remove();
+                    saveBtn.remove();
+                    cancelBtn.remove();
+                    segDiv.querySelectorAll('button, textarea').forEach(el => el.style.display = '');
+                };
+
+                cancelBtn.onclick = cleanup;
+                saveBtn.onclick = async () => {
+                    segDiv.innerHTML = textarea.value;
+                    if (await saveTheoryFromDom()) cleanup();
+                };
+            });
+        });
+    }
+
+    function initCodeBlockEditing() {
+        document.querySelectorAll('.theory-content pre').forEach(pre => {
+            if (pre.closest('.code-block-wrapper')) return;
+            if (!pre.classList.contains('code-block')) pre.classList.add('code-block');
+            const blockWrapper = document.createElement('div');
+            blockWrapper.className = 'code-block-wrapper';
+            pre.parentNode.insertBefore(blockWrapper, pre);
+            blockWrapper.appendChild(pre);
+
+            const editBtn = document.createElement('button');
+            editBtn.className = 'edit-code-block-btn';
+            editBtn.title = 'Редактировать код';
+            editBtn.innerHTML = '<i class="fas fa-pencil-alt"></i>';
+            blockWrapper.appendChild(editBtn);
+
+            editBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const oldCode = pre.textContent;
+                const textarea = document.createElement('textarea');
+                textarea.value = oldCode;
+                textarea.classList.add('edit-textarea', 'code-edit-textarea');
+                textarea.rows = 8;
+                const saveBtn = document.createElement('button');
+                saveBtn.textContent = 'Сохранить';
+                saveBtn.classList.add('btn', 'btn-sm', 'btn-primary', 'edit-save-btn');
+                const cancelBtn = document.createElement('button');
+                cancelBtn.textContent = 'Отмена';
+                cancelBtn.classList.add('btn', 'btn-sm', 'btn-outline', 'edit-cancel-btn');
+                editBtn.style.display = 'none';
+                pre.style.display = 'none';
+                const editWrapper = document.createElement('div');
+                editWrapper.className = 'code-block-edit-wrapper';
+                editWrapper.appendChild(textarea);
+                editWrapper.appendChild(saveBtn);
+                editWrapper.appendChild(cancelBtn);
+                blockWrapper.appendChild(editWrapper);
+
+                const cleanup = () => {
+                    editWrapper.remove();
+                    pre.style.display = '';
+                    editBtn.style.display = '';
+                };
+
+                cancelBtn.onclick = cleanup;
+                saveBtn.onclick = async () => {
+                    pre.textContent = textarea.value;
+                    if (await saveTheoryFromDom()) cleanup();
+                };
+            });
+        });
+    }
+
+    function initContentEditing() {
+        initTheorySegmentEditing();
+        initCodeBlockEditing();
+
+        document.querySelectorAll('.edit-task-title-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const taskId = btn.dataset.taskId;
+                const textSpan = btn.closest('.task-title').querySelector('.task-title-text');
+                makeInlineEditor(textSpan, btn, async (newValue) => {
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'title', new_value: newValue })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        textSpan.textContent = data.new_value;
+                        currentLessonData.tasks[taskId].title = data.new_value;
+                        showNotification('Название обновлено', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        document.querySelectorAll('.edit-section-title-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const taskId = btn.dataset.taskId;
+                const textSpan = btn.closest('.section-title').querySelector('.section-title-text');
+                const titleBtn = document.querySelector(`.edit-task-title-btn[data-task-id="${taskId}"]`);
+                makeInlineEditor(textSpan, btn, async (newValue) => {
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'title', new_value: newValue })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        textSpan.textContent = data.new_value;
+                        if (titleBtn) {
+                            const titleSpan = titleBtn.closest('.task-title').querySelector('.task-title-text');
+                            if (titleSpan) titleSpan.textContent = data.new_value;
+                        }
+                        currentLessonData.tasks[taskId].title = data.new_value;
+                        showNotification('Название обновлено', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        const editLessonTitleBtn = document.getElementById('edit-lesson-title-btn');
+        if (editLessonTitleBtn) {
+            editLessonTitleBtn.addEventListener('click', () => {
+                const titleSpan = document.getElementById('lesson-title-text');
+                makeInlineEditor(titleSpan, editLessonTitleBtn, async (newValue) => {
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, field: 'lesson_title', new_value: newValue })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        titleSpan.textContent = data.new_value;
+                        if (currentLessonData) currentLessonData.title = data.new_value;
+                        if (typeof loadLessonsMenu === 'function') await loadLessonsMenu();
+                        showNotification('Название урока обновлено', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        }
+
+        const editEpisodeInlineBtn = document.getElementById('edit-episode-inline-btn');
+        if (editEpisodeInlineBtn) {
+            editEpisodeInlineBtn.addEventListener('click', () => {
+                const episodeSpan = document.getElementById('episode-text-inline');
+                makeInlineEditor(episodeSpan, editEpisodeInlineBtn, async (newValue) => {
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, field: 'episode', new_value: newValue })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        episodeSpan.textContent = data.new_value;
+                        const sidebarEl = document.getElementById('episode-text');
+                        if (sidebarEl) sidebarEl.textContent = data.new_value;
+                        if (currentLessonData) currentLessonData.episode = data.new_value;
+                        showNotification('Название эпизода обновлено', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        }
+
+        const editDifficultyBtn = document.getElementById('edit-difficulty-btn');
+        if (editDifficultyBtn) {
+            editDifficultyBtn.addEventListener('click', () => {
+                const difficultySpan = document.getElementById('lesson-difficulty-text');
+                const options = [
+                    { value: 'Младенец-космонавт', label: 'Младенец-космонавт' },
+                    { value: 'Космический кадет', label: 'Космический кадет' },
+                    { value: 'Метеор-бестия', label: 'Метеор-бестия' },
+                    { value: 'Галактический тролль', label: 'Галактический тролль' }
+                ];
+                makeInlineSelectEditor(difficultySpan, editDifficultyBtn, options, async (newValue) => {
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, field: 'difficulty', new_value: newValue })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        difficultySpan.innerHTML = `<i class="fas fa-star"></i> ${data.new_value}`;
+                        if (currentLessonData) currentLessonData.difficulty = data.new_value;
+                        showNotification('Сложность обновлена', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        }
+
+        document.querySelectorAll('.edit-task-points-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const taskId = btn.dataset.taskId;
+                const textSpan = btn.closest('.task-points').querySelector('.points-value');
+                makeInlineEditor(textSpan, btn, async (newValue) => {
+                    const points = parseInt(newValue, 10);
+                    if (Number.isNaN(points) || points < 0) {
+                        showNotification('Введите корректное значение стоимости', 'error');
+                        return false;
+                    }
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'points', new_value: points })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        textSpan.textContent = points;
+                        currentLessonData.tasks[taskId].points = points;
+                        showNotification('Стоимость задания обновлена', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        document.querySelectorAll('.edit-req-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const taskId = btn.dataset.taskId;
+                const reqIndex = parseInt(btn.dataset.reqIndex, 10);
+                const textSpan = btn.closest('li').querySelector('.req-text');
+                makeInlineEditor(textSpan, btn, async (newValue) => {
+                    const reqs = [...(currentLessonData.tasks[taskId].requirements || [])];
+                    reqs[reqIndex] = newValue;
+                    const resp = await fetch('/api/update_task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'requirements', new_value: reqs })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        textSpan.textContent = newValue;
+                        currentLessonData.tasks[taskId].requirements = reqs;
+                        showNotification('Требование обновлено', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        document.querySelectorAll('.delete-req-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('Вы точно хотите удалить?')) return;
+                const taskId = btn.dataset.taskId;
+                const reqIndex = parseInt(btn.dataset.reqIndex, 10);
+                const reqs = [...(currentLessonData.tasks[taskId].requirements || [])];
+                reqs.splice(reqIndex, 1);
+                const resp = await fetch('/api/update_task', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'requirements', new_value: reqs })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    currentLessonData.tasks[taskId].requirements = reqs;
+                    renderLessonContent();
+                    showNotification('Требование удалено', 'success');
+                } else {
+                    showNotification(data.error, 'error');
+                }
+            });
+        });
+
+        document.querySelectorAll('.add-req-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const taskId = btn.dataset.taskId;
+                const newReq = prompt('Введите новое требование:');
+                if (!newReq || !newReq.trim()) return;
+                const reqs = [...(currentLessonData.tasks[taskId].requirements || []), newReq.trim()];
+                const resp = await fetch('/api/update_task', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID, task_id: taskId, field: 'requirements', new_value: reqs })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    currentLessonData.tasks[taskId].requirements = reqs;
+                    renderLessonContent();
+                    showNotification('Требование добавлено', 'success');
+                } else {
+                    showNotification(data.error, 'error');
+                }
+            });
+        });
+    }
+
+    function makeInlineEditor(textSpan, editBtn, onSave, multiline = false, inputType = 'text', initialValue = null) {
+        const oldText = textSpan.textContent;
+        const input = multiline ? document.createElement('textarea') : document.createElement('input');
+        input.type = inputType;
+        input.value = initialValue !== null ? String(initialValue) : oldText;
+        input.classList.add('edit-textarea');
+        if (multiline) input.rows = 4;
+        const saveBtn = document.createElement('button');
+        saveBtn.textContent = 'Сохранить';
+        saveBtn.classList.add('btn', 'btn-sm', 'btn-primary', 'edit-save-btn');
+        const cancelBtn = document.createElement('button');
+        cancelBtn.textContent = 'Отмена';
+        cancelBtn.classList.add('btn', 'btn-sm', 'btn-outline', 'edit-cancel-btn');
+        textSpan.style.display = 'none';
+        if (editBtn) editBtn.style.display = 'none';
+        const wrapper = document.createElement('span');
+        wrapper.className = 'inline-edit-wrapper';
+        wrapper.appendChild(input);
+        wrapper.appendChild(saveBtn);
+        wrapper.appendChild(cancelBtn);
+        textSpan.parentNode.insertBefore(wrapper, textSpan.nextSibling);
+
+        const cleanup = () => {
+            wrapper.remove();
+            textSpan.style.display = '';
+            if (editBtn) editBtn.style.display = '';
+        };
+
+        cancelBtn.onclick = cleanup;
+        saveBtn.onclick = async () => {
+            if (await onSave(input.value)) cleanup();
+        };
+    }
+
+    function makeInlineSelectEditor(textSpan, editBtn, options, onSave) {
+        const oldText = textSpan.textContent.trim();
+        const select = document.createElement('select');
+        select.classList.add('edit-select');
+        options.forEach(option => {
+            const opt = document.createElement('option');
+            opt.value = option.value;
+            opt.textContent = option.label;
+            if (option.value === oldText) opt.selected = true;
+            select.appendChild(opt);
+        });
+
+        const saveBtn = document.createElement('button');
+        saveBtn.textContent = 'Сохранить';
+        saveBtn.classList.add('btn', 'btn-sm', 'btn-primary', 'edit-save-btn');
+        const cancelBtn = document.createElement('button');
+        cancelBtn.textContent = 'Отмена';
+        cancelBtn.classList.add('btn', 'btn-sm', 'btn-outline', 'edit-cancel-btn');
+        textSpan.style.display = 'none';
+        editBtn.style.display = 'none';
+        const wrapper = document.createElement('span');
+        wrapper.className = 'inline-edit-wrapper';
+        wrapper.appendChild(select);
+        wrapper.appendChild(saveBtn);
+        wrapper.appendChild(cancelBtn);
+        textSpan.parentNode.insertBefore(wrapper, textSpan.nextSibling);
+
+        const cleanup = () => {
+            wrapper.remove();
+            textSpan.style.display = '';
+            editBtn.style.display = '';
+        };
+
+        cancelBtn.onclick = cleanup;
+        saveBtn.onclick = async () => {
+            if (await onSave(select.value)) cleanup();
+        };
+    }
+
+    function initDialogueEditing() {
+        let currentDialogueMode = null;
+        let currentDialogueIndex = null;
+        let currentDialogueTaskId = null;
+        let currentDialogueImageData = null;
+
+        window.openDialogueForm = function(mode, dialogueIndex, taskId) {
+            currentDialogueMode = mode;
+            currentDialogueIndex = dialogueIndex;
+            currentDialogueTaskId = taskId;
+            currentDialogueImageData = null;
+
+            const modal = document.getElementById('dialogue-form-modal');
+            const titleSpan = document.getElementById('dialogue-modal-title');
+            const characterSelect = document.getElementById('dialogue-character');
+            const textArea = document.getElementById('dialogue-text');
+            const imageFile = document.getElementById('dialogue-image-file');
+            const noImageCheck = document.getElementById('dialogue-no-image');
+            const imagePreview = document.getElementById('dialogue-image-preview');
+
+            characterSelect.value = 'narrator';
+            textArea.value = '';
+            imageFile.value = '';
+            noImageCheck.checked = false;
+            imagePreview.innerHTML = '';
+            currentDialogueImageData = null;
+
+            if (mode === 'add') {
+                titleSpan.textContent = 'Добавить новый чат';
+            } else if (mode === 'edit') {
+                titleSpan.textContent = 'Редактировать чат';
+                let dialogue;
+                if (taskId === null || taskId === 'null') {
+                    dialogue = currentLessonData.dialogue[dialogueIndex];
+                } else {
+                    dialogue = currentLessonData.tasks[taskId].dialog[dialogueIndex];
+                }
+                characterSelect.value = dialogue.character || 'narrator';
+                textArea.value = dialogue.text || '';
+                currentDialogueImageData = dialogue.image || null;
+                if (dialogue.image) {
+                    imagePreview.innerHTML = `<img src="${escapeTemplateString(dialogue.image)}" style="max-width: 100%; max-height: 100px;">`;
+                    noImageCheck.checked = false;
+                } else {
+                    noImageCheck.checked = true;
+                }
+            }
+            openModal('dialogue-form-modal');
+        };
+
+        window.submitDialogueForm = async function() {
+            const characterSelect = document.getElementById('dialogue-character');
+            const textArea = document.getElementById('dialogue-text');
+            const noImageCheck = document.getElementById('dialogue-no-image');
+            const newCharacter = characterSelect.value;
+            const newText = textArea.value.trim();
+            let newImage = noImageCheck.checked ? "" : currentDialogueImageData;
+            if (!newText) {
+                showNotification('Введите текст диалога', 'error');
+                return;
+            }
+            if (currentDialogueMode === 'add') {
+                const resp = await fetch('/api/add_dialogue', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        lesson_id: CURRENT_LESSON_ID,
+                        task_id: currentDialogueTaskId,
+                        character: newCharacter,
+                        text: newText,
+                        image: newImage || null
+                    })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    await loadLesson();
+                    closeModal('dialogue-form-modal');
+                    showNotification('Новый чат добавлен', 'success');
+                } else {
+                    showNotification(data.error, 'error');
+                }
+            } else if (currentDialogueMode === 'edit') {
+                const resp = await fetch('/api/update_dialogue', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        lesson_id: CURRENT_LESSON_ID,
+                        dialogue_index: currentDialogueIndex,
+                        task_id: currentDialogueTaskId,
+                        new_text: newText,
+                        new_character: newCharacter,
+                        new_image: newImage
+                    })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    await loadLesson();
+                    closeModal('dialogue-form-modal');
+                    showNotification('Диалог обновлён', 'success');
+                } else {
+                    showNotification(data.error, 'error');
+                }
+            }
+        };
+
+        window.deleteDialogue = async function(dialogueIndex, taskId) {
+            const modal = document.getElementById('confirm-modal');
+            const msg = document.getElementById('confirm-text');
+            msg.textContent = 'Вы точно хотите удалить данную фразу?';
+            modal.style.display = 'flex';
+            window._confirmDelete = async () => {
+                modal.style.display = 'none';
+                try {
+                    const resp = await fetch('/api/delete_dialogue', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            lesson_id: CURRENT_LESSON_ID,
+                            dialogue_index: dialogueIndex,
+                            task_id: taskId
+                        })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        await loadLesson();
+                        showNotification('Фраза удалена', 'success');
+                    } else {
+                        showNotification(data.error, 'error');
+                    }
+                } catch(e) {
+                    showNotification('Ошибка соединения', 'error');
+                }
+            };
+        };
+
+        const imageFile = document.getElementById('dialogue-image-file');
+        imageFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    currentDialogueImageData = ev.target.result;
+                    const imagePreview = document.getElementById('dialogue-image-preview');
+                    imagePreview.innerHTML = `<img src="${ev.target.result}" style="max-width: 100%; max-height: 100px;">`;
+                    document.getElementById('dialogue-no-image').checked = false;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        const noImageCheck = document.getElementById('dialogue-no-image');
+        noImageCheck.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                currentDialogueImageData = null;
+                document.getElementById('dialogue-image-preview').innerHTML = '';
+                document.getElementById('dialogue-image-file').value = '';
+            }
+        });
+
+        document.querySelectorAll('.edit-dialogue-btn').forEach(editBtn => {
+            editBtn.addEventListener('click', () => {
+                const dialogueIndex = editBtn.dataset.dialogueIndex;
+                const taskId = editBtn.dataset.taskId === 'null' ? null : editBtn.dataset.taskId;
+                openDialogueForm('edit', dialogueIndex, taskId);
+            });
+        });
+
+        document.querySelectorAll('.add-dialogue-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const taskId = btn.dataset.taskId === 'null' ? null : btn.dataset.taskId;
+                openDialogueForm('add', null, taskId);
+            });
+        });
+
+        document.querySelectorAll('.delete-dialogue-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const dialogueIndex = btn.dataset.dialogueIndex;
+                const taskId = btn.dataset.taskId === 'null' ? null : btn.dataset.taskId;
+                deleteDialogue(dialogueIndex, taskId);
+            });
+        });
+    }
+
+    async function checkCompletedTasks() {
+        if (!currentUser) return;
+        try {
+            const resp = await fetch(`/api/progress/${CURRENT_LESSON_ID}?t=${Date.now()}`);
+            const data = await resp.json();
+            if (data.success) {
+                const completed = data.completed_tasks ?? 0;
+                const hasMatching = currentLessonData && currentLessonData.matching ? 1 : 0;
+                const hasFillGaps = currentLessonData && Object.values(currentLessonData.tasks || {}).some(t => t.code_template && t.gaps);
+                const hasFixCode = currentLessonData && Object.values(currentLessonData.tasks || {}).some(t => t.broken_code);
+                const totalTaskLoop = (data.total_tasks ?? 1) - 1 - hasMatching - (hasFillGaps ? 1 : 0) - (hasFixCode ? 1 : 0);
+                let numCompleted = 0;
+                for (let i = 1; i <= totalTaskLoop; i++) {
+                    const btn = document.querySelector(`button[onclick="submitTask('task${i}')"]`);
+                    if (btn && completed >= i) {
+                        btn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                        btn.disabled = true;
+                        btn.classList.add('completed');
+                        const discussBtn = document.getElementById(`discuss-task${i}`);
+                        if (discussBtn) discussBtn.style.display = 'block';
+                        const hintBtn = document.getElementById(`hint-task${i}`);
+                        if (hintBtn) hintBtn.style.display = 'none';
+                        numCompleted++;
+                    }
+                }
+                // Fill gaps completion
+                if (hasFillGaps) {
+                    const fgTaskId = Object.keys(currentLessonData.tasks).find(k => {
+                        const t = currentLessonData.tasks[k];
+                        return t.code_template && t.gaps;
+                    });
+                    if (fgTaskId) {
+                        const fgKey = `lesson${CURRENT_LESSON_ID}_${fgTaskId}`;
+                        const isCompleted = data.completed_task_ids && data.completed_task_ids.includes(fgKey);
+                        if (isCompleted) {
+                            const fgBtn = document.querySelector(`.fill-gaps-section[data-task-id="${fgTaskId}"] .fill-gaps-submit-btn`);
+                            if (fgBtn) {
+                                fgBtn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                                fgBtn.disabled = true;
+                                fgBtn.classList.add('completed');
+                            }
+                            const fgResultDiv = document.getElementById(`fill-gaps-result-${fgTaskId}`);
+                            if (fgResultDiv) {
+                                fgResultDiv.className = 'fill-gaps-result-msg success';
+                                fgResultDiv.textContent = '✅ Задание выполнено';
+                            }
+                            if (!window._completedFillGaps) window._completedFillGaps = [];
+                            if (!window._completedFillGaps.includes(fgKey)) window._completedFillGaps.push(fgKey);
+                        }
+                    }
+                }
+                // Fix code completion
+                if (hasFixCode) {
+                    const fcTaskId = Object.keys(currentLessonData.tasks).find(k => {
+                        const t = currentLessonData.tasks[k];
+                        return t.broken_code;
+                    });
+                    if (fcTaskId) {
+                        const fcKey = `lesson${CURRENT_LESSON_ID}_${fcTaskId}`;
+                        const isCompleted = data.completed_task_ids && data.completed_task_ids.includes(fcKey);
+                        if (isCompleted) {
+                            const fcBtn = document.querySelector(`.fix-code-section[data-task-id="${fcTaskId}"] .btn-submit-task`);
+                            if (fcBtn) {
+                                fcBtn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                                fcBtn.disabled = true;
+                                fcBtn.classList.add('completed');
+                            }
+                            const fcErrors = document.getElementById(`fix-code-errors-${fcTaskId}`);
+                            if (fcErrors) {
+                                fcErrors.style.display = 'block';
+                                fcErrors.innerHTML = '<div class="fix-code-summary"><span class="fix-code-summary-icon success">✅</span> <strong>Задание выполнено</strong></div>';
+                            }
+                        }
+                    }
+                }
+                // Matching completion
+                if (hasMatching) {
+                    const matchingKey = `lesson${CURRENT_LESSON_ID}_matching`;
+                    const matchingDone = data.completed_task_ids && data.completed_task_ids.includes(matchingKey);
+                    if (matchingDone) {
+                        const matchBtn = document.querySelector('.matching-section .btn-submit');
+                        if (matchBtn) {
+                            matchBtn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                            matchBtn.disabled = true;
+                            matchBtn.classList.add('completed');
+                        }
+                        const matchReset = document.getElementById('matching-reset-btn');
+                        if (matchReset) matchReset.disabled = true;
+                        const matchStatus = document.getElementById('matching-status');
+                        if (matchStatus && !matchStatus.textContent.trim()) {
+                            matchStatus.className = 'matching-status';
+                            matchStatus.innerHTML = '<span style="color:var(--success-color, #4caf50);font-weight:600;">✅ Сопоставление выполнено</span>';
+                        }
+                    }
+                }
+                const quizBtn = document.querySelector('#quiz-admin-view .btn-submit, #quiz-start-view .btn-submit');
+                const fcOffset = hasFixCode ? 1 : 0;
+                if (quizBtn && completed >= totalTaskLoop + 1 + hasMatching + (hasFillGaps ? 1 : 0) + fcOffset) {
+                    quizBtn.innerHTML = '<i class="fas fa-trophy"></i> Тест пройден!';
+                    quizBtn.disabled = true;
+                    quizBtn.classList.add('completed');
+                }
+            }
+        } catch(e) {}
+    }
+
+    window.openRunCodeModal = function(taskId) {
+        currentTaskIdForSync = taskId;
+        const code = document.getElementById(`code-${taskId}`).value;
+        document.getElementById('run-code-editor').value = code;
+        document.getElementById('run-code-output').textContent = 'Здесь появится результат...';
+        document.getElementById('run-code-error').style.display = 'none';
+        if (currentLessonData && currentLessonData.tasks[taskId] && currentLessonData.tasks[taskId].tests && currentLessonData.tasks[taskId].tests.length) {
+            document.getElementById('run-code-inputs').value = currentLessonData.tasks[taskId].tests[0].inputs.join(', ');
+        }
+        openModal('run-code-modal');
+    };
+    window.runCodeInline = async function(taskId) {
+        const code = document.getElementById(`code-${taskId}`).value;
+        const inputsStr = document.getElementById(`run-code-inputs-${taskId}`).value;
+        const inputs = inputsStr.trim() ? inputsStr.split(',').map(s=>s.trim()) : [];
+        const outEl = document.getElementById(`output-${taskId}`);
+        outEl.textContent = 'Выполнение кода...';
+        outEl.className = 'output';
+        try {
+            const resp = await fetch('/api/run_code', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({code, inputs})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                outEl.textContent = res.output || 'Код выполнен успешно (нет вывода)';
+                outEl.className = 'output success';
+            } else {
+                outEl.textContent = (res.output || '') + '\n' + (res.error || 'Ошибка выполнения');
+                outEl.className = 'output error';
+            }
+        } catch(e) {
+            outEl.textContent = 'Ошибка: ' + e.message;
+            outEl.className = 'output error';
+        }
+    };
+    window.syncCodeBack = function() {
+        if (!currentTaskIdForSync) return;
+        const runEditor = document.getElementById('run-code-editor');
+        const target = document.getElementById(`code-${currentTaskIdForSync}`);
+        if (runEditor && target) target.value = runEditor.value;
+        showNotification('Код сохранён в задание', 'success');
+    };
+    window.executePythonCode = async function() {
+        const code = document.getElementById('run-code-editor').value;
+        const inputsStr = document.getElementById('run-code-inputs').value;
+        const inputs = inputsStr.trim() ? inputsStr.split(',').map(s=>s.trim()) : [];
+        const outEl = document.getElementById('run-code-output');
+        const errEl = document.getElementById('run-code-error');
+        outEl.textContent = 'Выполнение кода...';
+        errEl.style.display = 'none';
+        try {
+            const resp = await fetch('/api/run_code', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({code, inputs})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                outEl.textContent = res.output || 'Код выполнен успешно (нет вывода)';
+                outEl.className = 'output success';
+            } else {
+                errEl.textContent = res.error || 'Ошибка выполнения';
+                errEl.style.display = 'block';
+                outEl.textContent = res.output || '';
+            }
+        } catch(e) {
+            errEl.textContent = 'Ошибка соединения';
+            errEl.style.display = 'block';
+        }
+    };
+
+    window.submitTask = async function(taskId) {
+        if (!currentUser) { showNotification('Войдите, чтобы получить баллы', 'info'); return; }
+        const code = document.getElementById(`code-${taskId}`).value;
+        const outEl = document.getElementById(`output-${taskId}`);
+        const btn = document.querySelector(`button[onclick="submitTask('${taskId}')"]`);
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/submit_task', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, task_id: taskId, code})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                outEl.textContent = res.message;
+                outEl.classList.add('success');
+                await loadUserData();
+                showNotification(res.message, 'success');
+                btn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                btn.disabled = true;
+                btn.classList.add('completed');
+                const discussBtn = document.getElementById(`discuss-${taskId}`);
+                if (discussBtn) discussBtn.style.display = 'block';
+                const hintBtn = document.getElementById(`hint-${taskId}`);
+                if (hintBtn) hintBtn.style.display = 'none';
+            } else {
+                outEl.textContent = res.error;
+                outEl.classList.add('error');
+                if (res.results) showTestResults(res.results);
+                else showNotification(res.error, 'error');
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            outEl.textContent = 'Ошибка соединения';
+            outEl.classList.add('error');
+            showNotification('Ошибка соединения', 'error');
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+    function showTestResults(results) {
+        const container = document.getElementById('test-results-content');
+        let html = '<h4>Результаты проверки:</h4>';
+        results.forEach((r,i) => {
+            html += `<div class="test-result ${r.passed ? 'passed' : 'failed'}">
+                        <div class="test-result-header"><strong>Тест ${i+1}:</strong> ${r.passed ? '<span class="test-passed">✓ Пройден</span>' : '<span class="test-failed">✗ Не пройден</span>'}</div>
+                        ${r.inputs.length ? `<div class="test-inputs"><strong>Входные:</strong> ${r.inputs.join(', ')}</div>` : ''}
+                        <div class="test-expected"><strong>Ожидалось:</strong> <pre>${r.expected}</pre></div>
+                        <div class="test-actual"><strong>Получено:</strong> <pre>${r.actual}</pre></div>
+                        ${r.error ? `<div class="test-error">${r.error}</div>` : ''}
+                    </div>`;
+        });
+        container.innerHTML = html;
+        openModal('test-results-modal');
+    }
+
+    let _quizIndex = 0;
+    let _quizAnswers = {};
+    let _quizTimer = null;
+
+    function declOfNum(n, titles) {
+        return titles[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2];
+    }
+
+    window.startQuiz = function() {
+        openModal('quiz-warning-modal');
+    };
+
+    window.beginQuiz = function() {
+        closeModal('quiz-warning-modal');
+        _quizIndex = 0;
+        _quizAnswers = {};
+        document.getElementById('quiz-start-view').style.display = 'none';
+        document.getElementById('quiz-questions-view').style.display = '';
+        document.getElementById('quiz-result-view').style.display = 'none';
+        renderQuizQuestion(0);
+    };
+
+    function renderQuizQuestion(index) {
+        const quiz = currentLessonData.quiz;
+        if (!quiz || !quiz.questions || index >= quiz.questions.length) {
+            finishQuiz();
+            return;
+        }
+        const q = quiz.questions[index];
+        _quizIndex = index;
+        const isAdmin = currentUser && currentUser.username === 'test';
+
+        document.getElementById('quiz-progress').innerHTML =
+            `<div class="quiz-progress-bar"><div class="quiz-progress-fill" style="width:${(index / quiz.questions.length) * 100}%"></div></div>
+             <span class="quiz-progress-text">Вопрос ${index+1} из ${quiz.questions.length}</span>`;
+
+        const card = document.getElementById('quiz-question-card');
+        let html = `<div class="quiz-question-card-inner">
+            <div class="question-number-badge">${index+1}</div>
+            <div class="question-text">${escapeTemplateString(q.question)}</div>
+            ${isAdmin ? `<div style="text-align:right;margin-bottom:8px;"><button class="edit-question-btn" data-q-id="${escapeTemplateString(q.id)}" data-q-index="${index}"><i class="fas fa-pencil-alt"></i></button></div>` : ''}
+            <div class="options">`;
+        (q.answers || []).forEach((ans, ansIdx) => {
+            html += `<div class="option" onclick="selectQuizAnswer(${index}, ${ansIdx})" data-q-index="${index}" data-ans-index="${ansIdx}">
+                <span class="option-letter">${String.fromCharCode(65 + ansIdx)}</span>
+                <span class="option-text">${escapeTemplateString(ans)}</span>
+                ${isAdmin ? `<button class="edit-answer-btn" data-q-id="${escapeTemplateString(q.id)}" data-ans-index="${ansIdx}" onclick="event.stopPropagation()"><i class="fas fa-pencil-alt"></i></button>` : ''}
+            </div>`;
+        });
+        html += `</div>
+            <div class="quiz-explanation" id="quiz-explanation-${index}" style="display:none;"></div>
+        </div>`;
+        card.innerHTML = html;
+
+        const inner = card.querySelector('.quiz-question-card-inner');
+        inner.classList.remove('quiz-slide-in');
+        void inner.offsetWidth;
+        inner.classList.add('quiz-slide-in');
+    }
+
+    window.selectQuizAnswer = function(qIndex, ansIndex) {
+        if (_quizTimer) {
+            clearTimeout(_quizTimer);
+            _quizTimer = null;
+        }
+        const quiz = currentLessonData.quiz;
+        if (!quiz || !quiz.questions[qIndex]) return;
+        const q = quiz.questions[qIndex];
+        const correct = ansIndex === q.correct;
+        _quizAnswers[q.id] = ansIndex;
+
+        const options = document.querySelectorAll('#quiz-question-card .option');
+        options.forEach((opt, i) => {
+            opt.style.pointerEvents = 'none';
+            if (i === q.correct) opt.classList.add('correct');
+            if (i === ansIndex && !correct) opt.classList.add('incorrect');
+        });
+
+        const explDiv = document.getElementById(`quiz-explanation-${qIndex}`);
+        if (explDiv) {
+            explDiv.style.display = '';
+            explDiv.innerHTML = (correct ? '✅ ' : '❌ ') + q.explanation;
+        }
+
+        _quizTimer = setTimeout(() => {
+            renderQuizQuestion(qIndex + 1);
+        }, 4000);
+    };
+
+    async function finishQuiz() {
+        const quiz = currentLessonData.quiz;
+        if (!quiz || !quiz.questions) return;
+        const allAnswered = quiz.questions.every(q => _quizAnswers[q.id] !== undefined);
+        if (!allAnswered) {
+            showNotification('Ответьте на все вопросы', 'error');
+            return;
+        }
+        try {
+            const resp = await fetch('/api/submit_quiz', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, answers: _quizAnswers})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                await loadUserData();
+                showQuizResultView(res);
+            } else {
+                showNotification(res.error, 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    }
+
+    function showQuizResultView(result) {
+        document.getElementById('quiz-start-view').style.display = 'none';
+        document.getElementById('quiz-questions-view').style.display = 'none';
+        const resultView = document.getElementById('quiz-result-view');
+        resultView.style.display = '';
+
+        let html = `<div class="quiz-result-card ${result.passed ? 'passed' : 'failed'}">
+            <div class="result-icon">${result.passed ? '🏆' : '💫'}</div>
+            <div class="result-score">${result.score} из ${result.total}</div>
+            <div class="result-message">${result.passed ? 'Тест пройден!' : 'Тест не пройден'}</div>`;
+
+        if (result.points > 0) {
+            html += `<div class="result-coins">+${result.points} 🪙</div>`;
+        } else if (result.passed) {
+            html += '<div class="result-coins no-coins">Монеты выдаются только за первую попытку</div>';
+        }
+
+        html += '</div><div class="quiz-details">';
+        result.results.forEach((item, idx) => {
+            html += `<div class="quiz-question-result ${item.correct ? 'correct' : 'incorrect'}">
+                <div class="question-text">${idx+1}. ${item.question}</div>
+                <div class="user-answer"><strong>Ваш ответ:</strong> ${item.user_answer}</div>
+                <div class="correct-answer"><strong>Правильный ответ:</strong> ${item.correct_answer}</div>
+                ${!item.correct ? `<div class="explanation"><strong>Объяснение:</strong> ${item.explanation}</div>` : ''}
+            </div>`;
+        });
+        html += '</div><div style="text-align:center;margin-top:24px;">';
+        html += '<button class="btn-submit" onclick="confirmRestartQuiz()" style="font-size:16px;padding:14px 30px;"><i class="fas fa-redo"></i> Пройти заново</button>';
+        html += '</div>';
+        resultView.innerHTML = html;
+    }
+
+    window.confirmRestartQuiz = function() {
+        showNotification('При повторном прохождении монеты не выдаются', 'info');
+        setTimeout(() => {
+            _quizAnswers = {};
+            _quizIndex = 0;
+            document.getElementById('quiz-result-view').style.display = 'none';
+            document.getElementById('quiz-questions-view').style.display = '';
+            renderQuizQuestion(0);
+        }, 1500);
+    };
+
+    window.submitQuiz = async function() {
+        if (!currentUser) { showNotification('Войдите, чтобы пройти тест', 'info'); return; }
+        const quiz = currentLessonData.quiz;
+        if (!quiz || !quiz.questions) return;
+        const answers = {};
+        let all = true;
+        quiz.questions.forEach(q => {
+            const sel = document.querySelector(`#quiz-admin-view input[name="${q.id}"]:checked`);
+            if (sel) answers[q.id] = sel.value;
+            else all = false;
+        });
+        if (!all) { showNotification('Ответьте на все вопросы', 'error'); return; }
+        const btn = document.querySelector('#quiz-admin-view .btn-submit');
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка теста...';
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/submit_quiz', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, answers})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                const container = document.getElementById('test-results-content');
+                let html = `<div class="quiz-summary ${res.passed ? 'passed' : 'failed'}">
+                                <div class="quiz-score">Результат: ${res.score} из ${res.total}</div>
+                                <div class="quiz-message">${res.passed ? '<span class="quiz-passed">✓ Тест пройден! +' + res.points + ' 🪙</span>' : '<span class="quiz-failed">✗ Тест не пройден</span>'}</div>
+                            </div><div class="quiz-details">`;
+                res.results.forEach((item,idx) => {
+                    html += `<div class="quiz-question-result ${item.correct ? 'correct' : 'incorrect'}">
+                                <div class="question-text">${idx+1}. ${item.question}</div>
+                                <div class="user-answer"><strong>Ваш ответ:</strong> ${item.user_answer}</div>
+                                <div class="correct-answer"><strong>Правильный ответ:</strong> ${item.correct_answer}</div>
+                                ${!item.correct ? `<div class="explanation"><strong>Объяснение:</strong> ${item.explanation}</div>` : ''}
+                            </div>`;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+                openModal('test-results-modal');
+                await loadUserData();
+                if (res.passed) {
+                    btn.innerHTML = '<i class="fas fa-trophy"></i> Тест пройден!';
+                    btn.classList.add('completed');
+                    btn.disabled = true;
+                } else {
+                    btn.innerHTML = orig;
+                    btn.disabled = false;
+                }
+            } else {
+                showNotification(res.error, 'error');
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+
+    // MATCHING
+    const _matchConnections = {};
+    let _matchSelectedLeft = null;
+
+    window.matchingClickLeft = function(id) {
+        if (document.getElementById('matching-status').dataset.locked === 'true') return;
+        const el = document.querySelector(`#matching-left .matching-item[data-pair-id="${id}"]`);
+        if (!el || el.classList.contains('disabled')) return;
+        const items = document.querySelectorAll('#matching-left .matching-item');
+        items.forEach(e => e.classList.remove('selected'));
+        if (_matchSelectedLeft === id) {
+            _matchSelectedLeft = null;
+            return;
+        }
+        _matchSelectedLeft = id;
+        el.classList.add('selected');
+    };
+
+    window.matchingClickRight = function(id) {
+        if (document.getElementById('matching-status').dataset.locked === 'true') return;
+        const rightEl = document.querySelector(`#matching-right .matching-item[data-pair-id="${id}"]`);
+        if (!rightEl || rightEl.classList.contains('disabled')) return;
+        if (!_matchSelectedLeft) {
+            showNotification('Сначала выберите функцию слева', 'info');
+            return;
+        }
+        const leftEl = document.querySelector(`#matching-left .matching-item[data-pair-id="${_matchSelectedLeft}"]`);
+        if (!leftEl) return;
+
+        if (_matchConnections[_matchSelectedLeft]) {
+            const oldRightId = _matchConnections[_matchSelectedLeft];
+            const oldRightEl = document.querySelector(`#matching-right .matching-item[data-pair-id="${oldRightId}"]`);
+            if (oldRightEl) oldRightEl.classList.remove('disabled');
+            delete _matchConnections[_matchSelectedLeft];
+        }
+        for (const [leftId, rightId] of Object.entries(_matchConnections)) {
+            if (rightId === id) {
+                const oldLeftEl = document.querySelector(`#matching-left .matching-item[data-pair-id="${leftId}"]`);
+                if (oldLeftEl) oldLeftEl.classList.remove('disabled');
+                delete _matchConnections[leftId];
+                break;
+            }
+        }
+
+        _matchConnections[_matchSelectedLeft] = id;
+        leftEl.classList.add('disabled');
+        rightEl.classList.add('disabled');
+        leftEl.classList.remove('selected');
+
+        _matchSelectedLeft = null;
+        document.querySelectorAll('#matching-left .matching-item').forEach(e => e.classList.remove('selected'));
+    };
+
+    window.submitMatching = async function() {
+        if (!currentUser) { showNotification('Войдите, чтобы выполнить задание', 'info'); return; }
+        const status = document.getElementById('matching-status');
+        if (status.dataset.locked === 'true') return;
+
+        const keys = Object.keys(_matchConnections);
+        if (keys.length === 0) {
+            showNotification('Соедините хотя бы одну пару', 'error');
+            return;
+        }
+
+        const matches = {};
+        keys.forEach(k => { matches[k] = _matchConnections[k]; });
+
+        const btn = document.querySelector('.matching-section .btn-submit');
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+        btn.disabled = true;
+
+        try {
+            const resp = await fetch('/api/submit_matching', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, matches})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                for (const [leftId, rightId] of Object.entries(_matchConnections)) {
+                    const correct = leftId === rightId;
+                    const leftEl = document.querySelector(`#matching-left .matching-item[data-pair-id="${leftId}"]`);
+                    const rightEl = document.querySelector(`#matching-right .matching-item[data-pair-id="${rightId}"]`);
+                    if (leftEl) leftEl.classList.add(correct ? 'correct' : 'incorrect');
+                    if (rightEl) rightEl.classList.add(correct ? 'correct' : 'incorrect');
+                }
+                status.dataset.locked = 'true';
+                status.innerHTML = `<div class="matching-result ${res.score === res.total ? 'success' : ''}">${res.message}</div>`;
+                btn.innerHTML = '<i class="fas fa-check"></i> Завершить';
+                btn.classList.add('completed');
+                btn.disabled = true;
+                await loadUserData();
+            } else {
+                showNotification(res.error, 'error');
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+
+    // ---------- FILL GAPS ----------
+    window.submitFillGaps = async function(taskId) {
+        if (!currentUser) { showNotification('Войдите, чтобы получить баллы', 'info'); return; }
+
+        const taskKey = `lesson${CURRENT_LESSON_ID}_${taskId}`;
+        const task = currentLessonData.tasks[taskId];
+        if (!task || !task.gaps) return;
+
+        // Проверка, выполнялось ли уже
+        if (currentUser && window._completedFillGaps && window._completedFillGaps.includes(taskKey)) {
+            showNotification('Задание уже выполнено', 'info');
+            return;
+        }
+
+        // Собираем ответы
+        const answers = {};
+        const inputs = document.querySelectorAll(`.fill-gaps-section[data-task-id="${taskId}"] .fill-gap-input`);
+        inputs.forEach(inp => {
+            answers[inp.dataset.gapId] = inp.value;
+        });
+
+        const btn = document.querySelector(`.fill-gaps-section[data-task-id="${taskId}"] .fill-gaps-submit-btn`);
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+        btn.disabled = true;
+
+        try {
+            const resp = await fetch('/api/submit_fill_gaps', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, answers})
+            });
+            const res = await resp.json();
+
+            // Подсветка правильных/неправильных
+            inputs.forEach(inp => {
+                inp.classList.remove('correct', 'incorrect');
+                const gapId = inp.dataset.gapId;
+                if (res.results && res.results[gapId] === true) {
+                    inp.classList.add('correct');
+                } else if (res.results && res.results[gapId] === false) {
+                    inp.classList.add('incorrect');
+                }
+            });
+
+            const resultDiv = document.getElementById(`fill-gaps-result-${taskId}`);
+            if (res.success) {
+                if (res.all_correct) {
+                    resultDiv.className = 'fill-gaps-result-msg success';
+                    resultDiv.textContent = res.message || '✅ Всё верно!';
+                    btn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                    btn.classList.add('completed');
+                    btn.disabled = true;
+                    if (!window._completedFillGaps) window._completedFillGaps = [];
+                    window._completedFillGaps.push(taskKey);
+                    await loadUserData();
+                } else {
+                    resultDiv.className = 'fill-gaps-result-msg fail';
+                    resultDiv.textContent = res.message || '❌ Есть ошибки. Исправьте и попробуйте снова.';
+                    btn.innerHTML = orig;
+                    btn.disabled = false;
+                }
+            } else {
+                resultDiv.className = 'fill-gaps-result-msg fail';
+                resultDiv.textContent = res.error || 'Ошибка проверки';
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            const resultDiv = document.getElementById(`fill-gaps-result-${taskId}`);
+            resultDiv.className = 'fill-gaps-result-msg fail';
+            resultDiv.textContent = 'Ошибка соединения';
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+
+    window.runFixCode = async function(taskId) {
+        const code = document.getElementById(`fix-code-${taskId}`).value;
+        const inputsStr = document.getElementById(`fix-code-inputs-${taskId}`).value;
+        const inputs = inputsStr.trim() ? inputsStr.split(',').map(s=>s.trim()) : [];
+        const outEl = document.getElementById(`fix-code-output-${taskId}`);
+        const errEl = document.getElementById(`fix-code-errors-${taskId}`);
+        errEl.style.display = 'none';
+        outEl.textContent = 'Выполнение кода...';
+        outEl.className = 'output';
+        try {
+            const resp = await fetch('/api/run_code', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({code, inputs})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                outEl.textContent = res.output || 'Код выполнен успешно (нет вывода)';
+                outEl.className = 'output success';
+            } else {
+                outEl.textContent = (res.output || '') + '\n' + (res.error || 'Ошибка выполнения');
+                outEl.className = 'output error';
+            }
+        } catch(e) {
+            outEl.textContent = 'Ошибка: ' + e.message;
+            outEl.className = 'output error';
+        }
+    };
+
+    window.submitFixCode = async function(taskId) {
+        if (!currentUser) { showNotification('Войдите, чтобы получить баллы', 'info'); return; }
+        const btn = document.querySelector(`.fix-code-section[data-task-id="${taskId}"] .btn-submit-task`);
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+        btn.disabled = true;
+        const code = document.getElementById(`fix-code-${taskId}`).value;
+        const errEl = document.getElementById(`fix-code-errors-${taskId}`);
+        const outEl = document.getElementById(`fix-code-output-${taskId}`);
+        try {
+            const resp = await fetch('/api/submit_fix_code', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, task_id: taskId, code})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                errEl.style.display = 'block';
+                let html = '<div class="fix-code-summary">';
+                if (res.all_correct) {
+                    html += '<span class="fix-code-summary-icon success">✅</span> <strong>Всё исправлено!</strong>';
+                    btn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено';
+                    btn.classList.add('completed');
+                    await loadUserData();
+                } else {
+                    html += '<span class="fix-code-summary-icon fail">❌</span> <strong>Есть ошибки</strong>';
+                    btn.innerHTML = orig;
+                    btn.disabled = false;
+                }
+                html += '</div>';
+                // Ошибки в коде
+                if (res.error_results && res.error_results.length) {
+                    html += '<div class="fix-code-errors-list"><strong>Проверка строк:</strong>';
+                    res.error_results.forEach(er => {
+                        const icon = er.fixed ? '✅' : '❌';
+                        const cls = er.fixed ? 'fixed' : 'broken';
+                        html += `<div class="fix-code-error-item ${cls}"><span class="fix-code-error-icon">${icon}</span> <span class="fix-code-error-line">Строка ${er.line}:</span> ${escapeTemplateString(er.message)}</div>`;
+                    });
+                    html += '</div>';
+                }
+                // Тесты
+                if (res.test_results && res.test_results.length) {
+                    html += '<div class="fix-code-tests"><strong>Результаты тестов:</strong>';
+                    res.test_results.forEach(tr => {
+                        const icon = tr.passed ? '✅' : '❌';
+                        const cls = tr.passed ? 'passed' : 'failed';
+                        const inpStr = tr.inputs ? tr.inputs.join(', ') : '';
+                        html += `<div class="fix-code-test-item ${cls}"><span class="fix-code-test-icon">${icon}</span> <span class="fix-code-test-inputs">Вход: ${inpStr}</span>`;
+                        if (!tr.passed) {
+                            html += `<div class="fix-code-test-detail">Ожидалось: <code>${escapeTemplateString(tr.expected)}</code></div>`;
+                            html += `<div class="fix-code-test-detail">Получено: <code>${escapeTemplateString(tr.actual)}</code></div>`;
+                            if (tr.error) html += `<div class="fix-code-test-detail error">Ошибка: ${escapeTemplateString(tr.error)}</div>`;
+                        }
+                        html += '</div>';
+                    });
+                    html += '</div>';
+                }
+                errEl.innerHTML = html;
+                outEl.textContent = '';
+            } else {
+                showNotification(res.error || 'Ошибка проверки', 'error');
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+
+    window.resetMatching = function() {
+        const status = document.getElementById('matching-status');
+        status.innerHTML = '';
+        status.dataset.locked = 'false';
+
+        for (const k of Object.keys(_matchConnections)) delete _matchConnections[k];
+        document.querySelectorAll('.matching-item').forEach(el => {
+            el.classList.remove('selected', 'disabled', 'correct', 'incorrect');
+        });
+        _matchSelectedLeft = null;
+
+        const rightCol = document.getElementById('matching-right');
+        const items = Array.from(rightCol.querySelectorAll('.matching-item'));
+        items.sort(() => Math.random() - 0.5).forEach(el => rightCol.appendChild(el));
+
+        const container = document.getElementById('matching-container');
+        const btn = container.querySelector('.btn-submit');
+        btn.innerHTML = '<i class="fas fa-check"></i> Завершить';
+        btn.classList.remove('completed');
+        btn.disabled = false;
+    };
+
+    window.editMatchingItem = async function(pairId, side) {
+        const item = document.querySelector(`.matching-item[data-pair-id="${pairId}"][data-side="${side}"]`);
+        if (!item) return;
+        const textSpan = item.querySelector('.matching-item-text');
+        if (!textSpan) return;
+        const editBtn = item.querySelector('.edit-matching-item-btn');
+        const oldVal = textSpan.textContent;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = oldVal;
+        input.className = 'edit-input-inline';
+        input.style.width = '80%';
+        textSpan.style.display = 'none';
+        if (editBtn) editBtn.style.display = 'none';
+        item.insertBefore(input, textSpan.nextSibling);
+
+        const save = () => {
+            const newVal = input.value.trim();
+            if (!newVal || newVal === oldVal) {
+                input.remove();
+                textSpan.style.display = '';
+                if (editBtn) editBtn.style.display = '';
+                return;
+            }
+            fetch('/api/update_matching_pair', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, pair_id: pairId, field: side, new_value: newVal})
+            }).then(r => r.json()).then(data => {
+                if (data.success) {
+                    textSpan.textContent = newVal;
+                    if (currentLessonData.matching && currentLessonData.matching.pairs) {
+                        const pair = currentLessonData.matching.pairs.find(p => p.id === pairId);
+                        if (pair) pair[side] = newVal;
+                    }
+                } else {
+                    showNotification(data.error || 'Ошибка', 'error');
+                }
+                input.remove();
+                textSpan.style.display = '';
+                if (editBtn) editBtn.style.display = '';
+            }).catch(() => {
+                showNotification('Ошибка соединения', 'error');
+                input.remove();
+                textSpan.style.display = '';
+                if (editBtn) editBtn.style.display = '';
+            });
+        };
+
+        input.onkeydown = (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { input.remove(); textSpan.style.display = ''; if (editBtn) editBtn.style.display = ''; } };
+        input.onblur = save;
+        input.focus();
+        input.select();
+    };
+
+    window.openAddMatchingPair = function() {
+        document.getElementById('add-pair-left').value = '';
+        document.getElementById('add-pair-right').value = '';
+        document.getElementById('add-pair-error').textContent = '';
+        openModal('add-pair-modal');
+    };
+
+    window.saveAddMatchingPair = async function() {
+        const left = document.getElementById('add-pair-left').value.trim();
+        const right = document.getElementById('add-pair-right').value.trim();
+        const errEl = document.getElementById('add-pair-error');
+        if (!left || !right) {
+            errEl.textContent = 'Оба поля должны быть заполнены';
+            return;
+        }
+        try {
+            const resp = await fetch('/api/add_matching_pair', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, left, right})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                showNotification('Пара добавлена', 'success');
+                closeModal('add-pair-modal');
+                await loadLesson();
+            } else {
+                errEl.textContent = data.error || 'Ошибка';
+            }
+        } catch(e) {
+            errEl.textContent = 'Ошибка соединения';
+        }
+    };
+
+    function initQuizEditing() {
+        document.querySelectorAll('.edit-question-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const qIndex = parseInt(btn.dataset.qIndex, 10);
+                const questionDiv = btn.closest('.quiz-question');
+                const questionSpan = questionDiv.querySelector('.question-text');
+                makeInlineEditor(questionSpan, btn, async (newValue) => {
+                    const resp = await fetch('/api/update_quiz', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            lesson_id: CURRENT_LESSON_ID,
+                            q_index: qIndex,
+                            field: 'question',
+                            new_value: newValue
+                        })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        if (currentLessonData.quiz && currentLessonData.quiz.questions[qIndex]) {
+                            currentLessonData.quiz.questions[qIndex].question = data.new_value;
+                        }
+                        showNotification('Вопрос обновлён', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        document.querySelectorAll('.edit-answer-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const qId = btn.dataset.qId;
+                const ansIndex = parseInt(btn.dataset.ansIndex, 10);
+                const questionDiv = btn.closest('.quiz-question');
+                const question = questionDiv.querySelector('.question-text');
+                const qIndex = parseInt(question.dataset.qIndex, 10);
+                const answerLabel = btn.closest('.option');
+                const answerSpan = answerLabel.querySelector('.option-text');
+                makeInlineEditor(answerSpan, btn, async (newValue) => {
+                    const resp = await fetch('/api/update_quiz', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            lesson_id: CURRENT_LESSON_ID,
+                            q_index: qIndex,
+                            ans_index: ansIndex,
+                            field: 'answer',
+                            new_value: newValue
+                        })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        if (currentLessonData.quiz && currentLessonData.quiz.questions[qIndex]) {
+                            currentLessonData.quiz.questions[qIndex].answers[ansIndex] = data.new_value;
+                        }
+                        showNotification('Ответ обновлён', 'success');
+                        return true;
+                    }
+                    showNotification(data.error, 'error');
+                    return false;
+                });
+            });
+        });
+
+        document.querySelectorAll('.add-quiz-question-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const resp = await fetch('/api/add_quiz_question', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ lesson_id: CURRENT_LESSON_ID })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    await loadLesson();
+                    showNotification('Новый вопрос добавлен', 'success');
+                } else {
+                    showNotification(data.error, 'error');
+                }
+            });
+        });
+    }
+
+    // КОММЕНТАРИИ
+    window._currentCommentTaskKey = null;
+
+    window.openTaskComments = function(taskId) {
+        const taskKey = `lesson${CURRENT_LESSON_ID}_${taskId}`;
+        window._currentCommentTaskKey = taskKey;
+        document.getElementById('comment-list').innerHTML = '<p style="color: var(--text-gray); text-align: center;">Загрузка комментариев...</p>';
+        document.getElementById('comment-input').value = '';
+        const btn = document.getElementById(`discuss-${taskId}`);
+        const canComment = btn && btn.style.display !== 'none';
+        document.getElementById('comment-form-area').style.display = canComment ? 'block' : 'none';
+        openModal('comment-modal');
+        loadComments(taskKey);
+    };
+
+    window.loadComments = async function(taskKey) {
+        const listEl = document.getElementById('comment-list');
+        try {
+            const resp = await fetch(`/api/task_comments/${encodeURIComponent(taskKey)}?t=${Date.now()}`);
+            const data = await resp.json();
+            if (!data.success) {
+                listEl.innerHTML = '<p style="color: var(--error-color);">Ошибка загрузки комментариев</p>';
+                return;
+            }
+            if (!data.comments.length) {
+                listEl.innerHTML = '<p style="color: var(--text-gray); text-align: center;">Пока нет комментариев. Будьте первым!</p>';
+                return;
+            }
+            let html = '';
+            data.comments.forEach(c => {
+                const isAdmin = currentUser && currentUser.username === 'test';
+                html += `<div class="comment-item" data-comment-id="${c.id}">
+                    <div class="comment-header">
+                        <img src="${c.avatar_url || '/static/default_avatar.png'}" alt="" class="comment-avatar" onerror="this.src='/static/default_avatar.png'">
+                        <span class="comment-username">${c.username}</span>
+                        ${isAdmin ? `<button class="comment-delete-btn" onclick="deleteComment(${c.id})" title="Удалить"><i class="fas fa-trash-alt"></i></button>` : ''}
+                        <button class="comment-report-btn" data-comment-id="${c.id}" title="Пожаловаться"><i class="fas fa-flag"></i></button>
+                    </div>
+                    <div class="comment-text">${c.text}</div>
+                    <div class="comment-actions">
+                        <button class="comment-react-btn ${c.user_reaction === 'like' ? 'active' : ''}" data-comment-id="${c.id}" data-reaction="like">
+                            <i class="fas fa-thumbs-up"></i> <span id="likes-${c.id}">${c.likes || 0}</span>
+                        </button>
+                        <button class="comment-react-btn ${c.user_reaction === 'dislike' ? 'active' : ''}" data-comment-id="${c.id}" data-reaction="dislike">
+                            <i class="fas fa-thumbs-down"></i> <span id="dislikes-${c.id}">${c.dislikes || 0}</span>
+                        </button>
+                        <span class="comment-date">${new Date(c.created_at).toLocaleString('ru-RU')}</span>
+                    </div>
+                </div>`;
+            });
+            listEl.innerHTML = html;
+            // Attach report button handlers directly
+            listEl.querySelectorAll('.comment-report-btn').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                    _reportCommentId = parseInt(this.dataset.commentId);
+                    _reportChatMessageId = null;
+                    const modal = document.getElementById('report-modal');
+                    modal.querySelector('.modal-title').innerHTML = '<i class="fas fa-flag"></i> Пожаловаться на комментарий';
+                    modal.style.zIndex = '1100';
+                    document.querySelectorAll('input[name="report-reason"]')[0].checked = true;
+                    document.getElementById('report-custom-field').style.display = 'none';
+                    document.getElementById('report-custom-text').value = '';
+                    document.getElementById('report-message').style.display = 'none';
+                    openModal('report-modal');
+                });
+            });
+        } catch(e) {
+            listEl.innerHTML = '<p style="color: var(--error-color);">Ошибка загрузки комментариев</p>';
+        }
+    };
+
+    window.addComment = async function() {
+        const text = document.getElementById('comment-input').value.trim();
+        if (!text) { showNotification('Напишите комментарий', 'error'); return; }
+        if (!window._currentCommentTaskKey) return;
+        try {
+            const resp = await fetch('/api/add_comment', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({task_key: window._currentCommentTaskKey, text})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById('comment-input').value = '';
+                document.getElementById('comment-form-area').style.display = 'none';
+                showNotification('Комментарий добавлен', 'success');
+                loadComments(window._currentCommentTaskKey);
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    // Report modal state and functions
+    let _reportCommentId = null;
+    let _reportChatMessageId = null;
+
+    // Delegation for report-radios (modals are rendered below the script block)
+    document.addEventListener('change', function(e) {
+        if (e.target.matches('input[name="report-reason"]')) {
+            document.getElementById('report-custom-field').style.display =
+                e.target.value === 'Другое' ? 'block' : 'none';
+        }
+    });
+
+    // Delegation for report submit button (modal is rendered below the script block)
+    document.addEventListener('click', async function(e) {
+        const btn = e.target.closest('#report-submit-btn');
+        if (!btn) return;
+        if (!_reportCommentId && !_reportChatMessageId) { showNotification('Ошибка: сообщение не выбрано', 'error'); return; }
+        const reason = document.querySelector('input[name="report-reason"]:checked')?.value;
+        if (!reason) { showNotification('Выберите причину', 'error'); return; }
+        const customText = document.getElementById('report-custom-text').value.trim();
+        const isChatReport = !!_reportChatMessageId;
+        const url = isChatReport ? '/api/lesson_chat_report' : '/api/comment_report';
+        const body = isChatReport
+            ? JSON.stringify({message_id: _reportChatMessageId, reason, custom_text: customText})
+            : JSON.stringify({comment_id: _reportCommentId, reason, custom_text: customText});
+        try {
+            const resp = await fetch(url, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body
+            });
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById('report-modal').style.zIndex = '';
+                closeModal('report-modal');
+                _reportCommentId = null;
+                _reportChatMessageId = null;
+                showNotification('Жалоба отправлена', 'success');
+            } else {
+                showNotification(data.error || 'Ошибка отправки', 'error');
+            }
+        } catch(e) { showNotification('Ошибка соединения: ' + e.message, 'error'); }
+    });
+
+    // Delegation for reaction buttons (comment-list is in the comment-modal which is below the script block)
+    document.addEventListener('click', function(e) {
+        const reactBtn = e.target.closest('.comment-react-btn');
+        if (reactBtn) {
+            const commentId = reactBtn.dataset.commentId;
+            const reaction = reactBtn.dataset.reaction;
+            if (commentId && reaction) reactToComment(parseInt(commentId), reaction);
+        }
+    });
+
+    window.reactToComment = async function(commentId, reaction) {
+        try {
+            const resp = await fetch('/api/comment_react', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({comment_id: commentId, reaction})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById(`likes-${commentId}`).textContent = data.likes;
+                document.getElementById(`dislikes-${commentId}`).textContent = data.dislikes;
+                const commentDiv = document.querySelector(`.comment-item[data-comment-id="${commentId}"]`);
+                if (commentDiv) {
+                    const btns = commentDiv.querySelectorAll('.comment-react-btn');
+                    btns.forEach(btn => btn.classList.remove('active'));
+                    if (data.user_reaction) {
+                        const activeBtns = commentDiv.querySelectorAll(`.comment-react-btn[data-reaction="${data.user_reaction}"]`);
+                        activeBtns.forEach(btn => btn.classList.add('active'));
+                    }
+                }
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    window.deleteComment = async function(commentId) {
+        if (!confirm('Вы уверены, что хотите удалить этот комментарий?')) return;
+        try {
+            const resp = await fetch('/api/delete_comment', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({comment_id: commentId})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                showNotification('Комментарий удалён', 'success');
+                if (window._currentCommentTaskKey) loadComments(window._currentCommentTaskKey);
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    // ПОДСКАЗКИ
+    window._hintTaskId = null;
+
+    function applyPurchasedHints() {
+        const isAdmin = currentUser && currentUser.username === 'test';
+        if (!currentLessonData) return;
+        Object.keys(currentLessonData.tasks).forEach(taskId => {
+            const hintBtn = document.getElementById(`hint-${taskId}`);
+            if (!hintBtn) return;
+            const taskKey = `lesson${CURRENT_LESSON_ID}_${taskId}`;
+            const isOwned = isAdmin || (window._purchasedHints && window._purchasedHints.includes(taskKey));
+            if (isOwned) hintBtn.classList.add('owned');
+        });
+    }
+
+    window.openHint = async function(taskId) {
+        if (!currentUser) { showNotification('Войдите, чтобы получить подсказку', 'info'); return; }
+        const task = currentLessonData.tasks[taskId];
+        if (!task || !task.hint) { showNotification('Подсказка отсутствует', 'error'); return; }
+        const isAdmin = currentUser.username === 'test';
+        const taskKey = `lesson${CURRENT_LESSON_ID}_${taskId}`;
+        const isOwned = isAdmin || (window._purchasedHints && window._purchasedHints.includes(taskKey));
+
+        if (!isOwned) {
+            window._hintTaskId = taskId;
+            document.getElementById('hint-confirm-text').textContent = 'Подсказка стоит 1 🪙. Купить подсказку?';
+            openModal('hint-confirm-modal');
+            return;
+        }
+
+        document.getElementById('term-name').textContent = '💡 Подсказка';
+        let hintHtml = `<div style="line-height:1.8;" id="hint-display-${taskId}">${task.hint}</div>`;
+        if (isAdmin) {
+            hintHtml += `<div style="margin-top:16px; text-align:right;">
+                <button class="btn btn-outline btn-sm" onclick="editHint('${taskId}')"><i class="fas fa-pencil-alt"></i> Изменить подсказку</button>
+            </div>`;
+        }
+        document.getElementById('term-modal-body').innerHTML = hintHtml;
+        openModal('term-modal');
+    };
+
+    window.editHint = function(taskId) {
+        const task = currentLessonData.tasks[taskId];
+        if (!task) return;
+        const hintDisplay = document.getElementById(`hint-display-${taskId}`);
+        const editBtn = document.querySelector(`#term-modal-body button[onclick*="editHint('${taskId}')"]`);
+        if (!hintDisplay) return;
+        makeInlineEditor(hintDisplay, editBtn, async (newValue) => {
+            if (!newValue.trim()) return false;
+            try {
+                const resp = await fetch('/api/update_hint', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, task_id: taskId, hint: newValue.trim()})
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    task.hint = data.hint;
+                    hintDisplay.textContent = data.hint;
+                    showNotification('Подсказка обновлена', 'success');
+                    return true;
+                }
+                showNotification(data.error || 'Ошибка', 'error');
+                return false;
+            } catch(e) {
+                showNotification('Ошибка соединения', 'error');
+                return false;
+            }
+        }, true, 'text', task.hint);
+    };
+
+    window.confirmHintPurchase = async function() {
+        const taskId = window._hintTaskId;
+        if (!taskId) return;
+        closeModal('hint-confirm-modal');
+        try {
+            const resp = await fetch('/api/buy_hint', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, task_id: taskId})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById('points').textContent = data.points;
+                if (currentUser) currentUser.points = data.points;
+                const taskKey = `lesson${CURRENT_LESSON_ID}_${taskId}`;
+                if (!window._purchasedHints) window._purchasedHints = [];
+                if (!window._purchasedHints.includes(taskKey)) window._purchasedHints.push(taskKey);
+                const hintBtn = document.getElementById(`hint-${taskId}`);
+                if (hintBtn) hintBtn.classList.add('owned');
+                const task = currentLessonData.tasks[taskId];
+                const isAdmin = currentUser && currentUser.username === 'test';
+                document.getElementById('term-name').textContent = '💡 Подсказка';
+                let hintHtml = `<div style="line-height:1.8;" id="hint-display-${taskId}">${task.hint}</div>`;
+                if (isAdmin) {
+                    hintHtml += `<div style="margin-top:16px; text-align:right;">
+                        <button class="btn btn-outline btn-sm" onclick="editHint('${taskId}')"><i class="fas fa-pencil-alt"></i> Изменить подсказку</button>
+                    </div>`;
+                }
+                document.getElementById('term-modal-body').innerHTML = hintHtml;
+                openModal('term-modal');
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    // ===== Чат отличников =====
+    window._currentChatLessonId = null;
+
+    window.loadChatMessages = async function(lessonId) {
+        window._currentChatLessonId = lessonId;
+        const container = document.getElementById('chat-messages');
+        container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Загрузка...</div>';
+        document.getElementById('chat-modal-lesson-title').textContent = document.querySelector('.lesson-title')?.textContent || '';
+        try {
+            const resp = await fetch('/api/lesson_chat/' + lessonId);
+            const data = await resp.json();
+            if (!data.success) {
+                container.innerHTML = '<p style="text-align:center;color:var(--error-color);padding:30px;">Ошибка загрузки</p>';
+                return;
+            }
+            if (!data.messages.length) {
+                container.innerHTML = '<p style="text-align:center;color:var(--text-gray);padding:30px;">Пока нет сообщений. Будьте первым!</p>';
+                return;
+            }
+            let html = '';
+            data.messages.forEach(function(msg) {
+                html += renderChatMessage(msg, false);
+                if (msg.replies && msg.replies.length) {
+                    msg.replies.forEach(function(reply) {
+                        html += renderChatMessage(reply, true);
+                    });
+                }
+            });
+            container.innerHTML = html;
+            container.scrollTop = container.scrollHeight;
+        } catch(e) {
+            container.innerHTML = '<p style="text-align:center;color:var(--error-color);padding:30px;">Ошибка соединения</p>';
+        }
+    };
+
+    function renderChatMessage(msg, isReply) {
+        const isAdmin = currentUser && currentUser.username === 'test';
+        const isOwner = currentUser && currentUser.id === msg.user_id;
+        const canDelete = isOwner || isAdmin;
+        const indent = isReply ? 'margin-left:40px;font-size:0.9em;' : '';
+        const avatarSize = isReply ? '28px' : '36px';
+        const border = isReply ? 'border-left:2px solid var(--border-color);padding-left:12px;' : '';
+        const date = new Date(msg.created_at).toLocaleString('ru-RU');
+        return '<div class="chat-message" data-message-id="' + msg.id + '" style="padding:10px 8px;' + indent + border + '">' +
+            '<div style="display:flex;align-items:flex-start;gap:10px;">' +
+                '<img src="' + (msg.avatar_url || '/static/default_avatar.png') + '" class="comment-avatar" style="width:' + avatarSize + ';height:' + avatarSize + ';border-radius:50%;flex-shrink:0;" onerror="this.src=\'/static/default_avatar.png\'">' +
+                '<div style="flex:1;min-width:0;">' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                        '<span style="font-weight:600;font-size:' + (isReply ? '0.9em' : '1em') + ';">' + msg.username + '</span>' +
+                        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                            (!isReply ? '<button class="chat-reply-btn" onclick="showReplyForm(' + msg.id + ')" title="Ответить" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:var(--text-gray);font-size:14px;"><i class="fas fa-reply"></i></button>' : '') +
+                            '<button class="chat-report-btn" onclick="reportChatMessage(' + msg.id + ')" title="Пожаловаться" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:var(--text-gray);font-size:14px;"><i class="fas fa-flag"></i></button>' +
+                            (canDelete ? '<button class="chat-delete-btn" onclick="deleteChatMessage(' + msg.id + ')" title="Удалить" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:var(--text-gray);font-size:14px;"><i class="fas fa-trash-alt"></i></button>' : '') +
+                        '</div>' +
+                    '</div>' +
+                    '<span style="font-size:11px;color:var(--text-gray);">' + date + '</span>' +
+                    '<div class="chat-text" style="margin-top:4px;font-size:' + (isReply ? '0.95em' : '1em') + ';">' + escapeHtml(msg.text) + '</div>' +
+                    '<div style="display:flex;align-items:center;gap:12px;margin-top:6px;">' +
+                        '<button class="chat-react-btn' + (msg.user_reaction === 'like' ? ' active' : '') + '" onclick="reactToChatMessage(' + msg.id + ', \'like\')" style="background:none;border:none;cursor:pointer;padding:2px 4px;font-size:13px;color:' + (msg.user_reaction === 'like' ? 'var(--primary-color)' : 'var(--text-gray)') + '">' +
+                            '<i class="fas fa-thumbs-up"></i> <span id="chat-likes-' + msg.id + '">' + msg.likes + '</span>' +
+                        '</button>' +
+                        '<button class="chat-react-btn' + (msg.user_reaction === 'dislike' ? ' active' : '') + '" onclick="reactToChatMessage(' + msg.id + ', \'dislike\')" style="background:none;border:none;cursor:pointer;padding:2px 4px;font-size:13px;color:' + (msg.user_reaction === 'dislike' ? 'var(--primary-color)' : 'var(--text-gray)') + '">' +
+                            '<i class="fas fa-thumbs-down"></i> <span id="chat-dislikes-' + msg.id + '">' + msg.dislikes + '</span>' +
+                        '</button>' +
+                        (!isReply ? '<span style="font-size:12px;color:var(--text-gray);">' + (msg.reply_count || 0) + ' ' + declOfNum(msg.reply_count || 0, ['ответ', 'ответа', 'ответов']) + '</span>' : '') +
+                    '</div>' +
+                    (!isReply ? '<div id="reply-form-' + msg.id + '" class="reply-form" style="display:none;margin-top:8px;padding:8px;background:var(--bg-secondary);border-radius:8px;">' +
+                        '<textarea class="reply-textarea" rows="1" placeholder="Написать ответ..." style="width:100%;resize:none;padding:6px 10px;border:1px solid var(--border-color);border-radius:6px;font-size:13px;"></textarea>' +
+                        '<div style="display:flex;gap:6px;margin-top:4px;">' +
+                            '<button class="btn btn-sm btn-primary" onclick="submitReply(' + msg.id + ')">Отправить</button>' +
+                            '<button class="btn btn-sm btn-outline" onclick="hideReplyForm(' + msg.id + ')">Отмена</button>' +
+                        '</div>' +
+                    '</div>' : '') +
+                '</div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    window.addChatMessage = async function() {
+        const input = document.getElementById('chat-input');
+        const text = input.value.trim();
+        if (!text) return;
+        const lessonId = window._currentChatLessonId;
+        if (!lessonId) return;
+        try {
+            const resp = await fetch('/api/lesson_chat_add', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: lessonId, text})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                input.value = '';
+                loadChatMessages(lessonId);
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    window.showReplyForm = function(messageId) {
+        const form = document.getElementById('reply-form-' + messageId);
+        if (form) form.style.display = 'block';
+    };
+
+    window.hideReplyForm = function(messageId) {
+        const form = document.getElementById('reply-form-' + messageId);
+        if (form) form.style.display = 'none';
+    };
+
+    window.submitReply = async function(messageId) {
+        const form = document.getElementById('reply-form-' + messageId);
+        if (!form) return;
+        const textarea = form.querySelector('.reply-textarea');
+        const text = textarea.value.trim();
+        if (!text) return;
+        try {
+            const resp = await fetch('/api/lesson_chat_reply', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({message_id: messageId, text})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                textarea.value = '';
+                hideReplyForm(messageId);
+                loadChatMessages(window._currentChatLessonId);
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    window.reactToChatMessage = async function(messageId, reaction) {
+        try {
+            const resp = await fetch('/api/lesson_chat_react', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({message_id: messageId, reaction})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                document.getElementById('chat-likes-' + messageId).textContent = data.likes;
+                document.getElementById('chat-dislikes-' + messageId).textContent = data.dislikes;
+                const msgDiv = document.querySelector('.chat-message[data-message-id="' + messageId + '"]');
+                if (msgDiv) {
+                    const btns = msgDiv.querySelectorAll('.chat-react-btn');
+                    btns.forEach(function(btn) {
+                        btn.style.color = 'var(--text-gray)';
+                        btn.classList.remove('active');
+                    });
+                    if (data.user_reaction) {
+                        const activeBtns = msgDiv.querySelectorAll('.chat-react-btn[onclick*="' + data.user_reaction + '"]');
+                        activeBtns.forEach(function(btn) {
+                            btn.style.color = 'var(--primary-color)';
+                            btn.classList.add('active');
+                        });
+                    }
+                }
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    window.reportChatMessage = function(messageId) {
+        _reportChatMessageId = messageId;
+        _reportCommentId = null;
+        const modal = document.getElementById('report-modal');
+        modal.querySelector('.modal-title').innerHTML = '<i class=\"fas fa-flag\"></i> Пожаловаться на сообщение';
+        modal.style.zIndex = '1100';
+        document.querySelectorAll('input[name="report-reason"]')[0].checked = true;
+        document.getElementById('report-custom-field').style.display = 'none';
+        document.getElementById('report-custom-text').value = '';
+        document.getElementById('report-message').style.display = 'none';
+        openModal('report-modal');
+    };
+
+    window.deleteChatMessage = async function(messageId) {
+        if (!confirm('Удалить сообщение?')) return;
+        try {
+            const resp = await fetch('/api/lesson_chat_delete', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({message_id: messageId})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                loadChatMessages(window._currentChatLessonId);
+            } else {
+                showNotification(data.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+    };
+
+    function updateChatButtonState() {
+        const btn = document.getElementById('chat-otlichnikov-btn');
+        if (!btn) return;
+        if (window.lessonProgress && window.lessonProgress.progress >= 100) {
+            btn.classList.remove('locked');
+        } else {
+            btn.classList.add('locked');
+        }
+    }
+
+    window.updateLegendaryAccessBtn = function() {
+        const btn = document.getElementById('legendary-access-btn');
+        if (!btn || !currentLessonData) return;
+        const hasLegendary = currentLessonData.legendary && (
+            currentLessonData.legendary.speed_coding || currentLessonData.legendary.time_cards
+        );
+        const isComplete = window.lessonProgress && window.lessonProgress.progress >= 100;
+        const allDone = window._legendarySpeedCompleted && window._legendaryCardsCompleted;
+        if (hasLegendary && isComplete && !allDone) {
+            btn.style.display = '';
+            btn.innerHTML = '<i class="fas fa-bolt"></i> Легендарные задания';
+            btn.onclick = function() { openModal('legendary-task-modal'); renderLegendaryTaskModal(); };
+        } else {
+            btn.style.display = 'none';
+        }
+    };
+
+    // LEGENDARY TASKS
+    window._legendarySpeedCompleted = false;
+    window._legendaryCardsCompleted = false;
+    let _legendaryTimer = null;
+    let _legendaryTimerInterval = null;
+
+    function renderLegendaryTaskModal() {
+        const container = document.getElementById('legendary-task-buttons');
+        if (!container || !currentLessonData) return;
+        const hasLegendary = currentLessonData.legendary && (
+            currentLessonData.legendary.speed_coding || currentLessonData.legendary.time_cards
+        );
+        if (!hasLegendary) { container.innerHTML = ''; return; }
+        let html = '';
+        const sc = currentLessonData.legendary.speed_coding;
+        if (sc) {
+            if (window._legendarySpeedCompleted) {
+                html += '<button class="btn btn-legendary" disabled style="width:100%;padding:16px;font-size:15px;cursor:not-allowed;opacity:0.6;"><i class="fas fa-check-circle"></i> Скоростное программирование ✓</button>';
+            } else {
+                html += '<button class="btn btn-legendary" onclick="closeModal(\'legendary-task-modal\');openLegendarySpeed()" style="width:100%;padding:16px;font-size:15px;">';
+                html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
+                html += '<span><i class="fas fa-bolt"></i> Скоростное программирование</span>';
+                html += '<span style="font-size:13px;opacity:0.9;">+' + sc.points + ' 🪙 +' + sc.rating + ' ⭐</span>';
+                html += '</div></button>';
+            }
+        }
+        const tc = currentLessonData.legendary.time_cards;
+        if (tc) {
+            if (window._legendaryCardsCompleted) {
+                html += '<button class="btn btn-legendary" disabled style="width:100%;padding:16px;font-size:15px;cursor:not-allowed;opacity:0.6;"><i class="fas fa-check-circle"></i> Карточки на время ✓</button>';
+            } else {
+                html += '<button class="btn btn-legendary" onclick="closeModal(\'legendary-task-modal\');openLegendaryCards()" style="width:100%;padding:16px;font-size:15px;">';
+                html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
+                html += '<span><i class="fas fa-clock"></i> Карточки на время</span>';
+                html += '<span style="font-size:13px;opacity:0.9;">+' + tc.points + ' 🪙 +' + tc.rating + ' ⭐</span>';
+                html += '</div></button>';
+            }
+        }
+        container.innerHTML = html;
+    }
+
+    window.openLegendarySpeed = function() {
+        if (!currentLessonData || !currentLessonData.legendary || !currentLessonData.legendary.speed_coding) return;
+        const sc = currentLessonData.legendary.speed_coding;
+        document.getElementById('legendary-speed-title').textContent = sc.title || 'Скоростное программирование';
+        document.getElementById('legendary-speed-desc').textContent = sc.description || '';
+        const reqsEl = document.getElementById('legendary-speed-reqs');
+        reqsEl.innerHTML = (sc.requirements || []).map(r => '<li>' + escapeTemplateString(r) + '</li>').join('');
+        document.getElementById('legendary-speed-editor').value = sc.code_start || '';
+        document.getElementById('legendary-speed-output').textContent = 'Напишите код и нажмите отправить';
+        document.getElementById('legendary-speed-output').className = 'output';
+        document.getElementById('legendary-speed-error').style.display = 'none';
+        const tl = sc.time_limit || 300;
+        window._legendaryTimeLeft = tl;
+        document.getElementById('legendary-speed-timer').textContent = formatTime(tl);
+        clearInterval(_legendaryTimerInterval);
+        _legendaryTimerInterval = setInterval(updateLegendaryTimer, 1000);
+        openModal('legendary-speed-modal');
+    };
+
+    function formatTime(secs) {
+        const m = Math.floor(secs / 60);
+        const s = secs % 60;
+        return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function updateLegendaryTimer() {
+        window._legendaryTimeLeft--;
+        document.getElementById('legendary-speed-timer').textContent = formatTime(window._legendaryTimeLeft);
+        if (window._legendaryTimeLeft <= 0) {
+            clearInterval(_legendaryTimerInterval);
+            showNotification('Время вышло!', 'error');
+            closeModal('legendary-speed-modal');
+            openModal('legendary-task-modal');
+            renderLegendaryTaskModal();
+        }
+    }
+
+    window.runLegendarySpeedCode = async function() {
+        const code = document.getElementById('legendary-speed-editor').value;
+        const firstTest = currentLessonData.legendary.speed_coding.tests[0];
+        const inputs = firstTest ? firstTest.inputs : [];
+        const outEl = document.getElementById('legendary-speed-output');
+        outEl.textContent = 'Выполнение...';
+        outEl.className = 'output';
+        try {
+            const resp = await fetch('/api/run_code', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({code, inputs})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                outEl.textContent = res.output || 'Код выполнен успешно';
+                outEl.className = 'output success';
+            } else {
+                outEl.textContent = (res.output || '') + '\n' + (res.error || 'Ошибка');
+                outEl.className = 'output error';
+            }
+        } catch(e) {
+            outEl.textContent = 'Ошибка: ' + e.message;
+            outEl.className = 'output error';
+        }
+    };
+
+    window.submitLegendarySpeed = async function() {
+        if (!currentUser) { showNotification('Войдите, чтобы получить баллы', 'info'); return; }
+        const code = document.getElementById('legendary-speed-editor').value;
+        const btn = document.querySelector('#legendary-speed-modal .btn-submit-task');
+        if (!btn) return;
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/submit_legendary_speed', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, code})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                clearInterval(_legendaryTimerInterval);
+                window._legendarySpeedCompleted = true;
+                const outEl = document.getElementById('legendary-speed-output');
+                outEl.textContent = res.message;
+                outEl.className = 'output success';
+                btn.innerHTML = '<i class="fas fa-check-circle"></i> Выполнено!';
+                showNotification(res.message, 'success');
+                await loadUserData();
+                setTimeout(() => {
+                    closeModal('legendary-speed-modal');
+                    openModal('legendary-task-modal');
+                    renderLegendaryTaskModal();
+                    updateLegendaryAccessBtn();
+                }, 1500);
+            } else {
+                const outEl = document.getElementById('legendary-speed-output');
+                outEl.textContent = res.error || 'Ошибка проверки';
+                outEl.className = 'output error';
+                const errEl = document.getElementById('legendary-speed-error');
+                if (res.results) {
+                    errEl.innerHTML = '<div style="margin-top:10px;font-size:13px;">' +
+                        res.results.map(r => '<div style="padding:4px 0;color:' + (r.passed ? 'var(--success-color)' : 'var(--error-color)') + ';">' +
+                            'Тест ' + r.test + ': ' + (r.passed ? '✓' : '✗') + ' — ожидалось: <code>' + escapeTemplateString(r.expected) + '</code>, получено: <code>' + escapeTemplateString(r.got) + '</code></div>'
+                        ).join('') + '</div>';
+                    errEl.style.display = '';
+                }
+                showNotification(res.error, 'error');
+                btn.innerHTML = orig;
+                btn.disabled = false;
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+            btn.innerHTML = orig;
+            btn.disabled = false;
+        }
+    };
+
+    // TIME CARDS
+    window._cardsIndex = 0;
+    window._cardsAnswers = {};
+    window._cardsData = null;
+
+    window.openLegendaryCards = function() {
+        if (!currentLessonData || !currentLessonData.legendary || !currentLessonData.legendary.time_cards) {
+            console.error('openLegendaryCards: no data', currentLessonData);
+            return;
+        }
+        _cardsData = currentLessonData.legendary.time_cards;
+        _cardsIndex = 0;
+        _cardsAnswers = {};
+        const tl = _cardsData.time_limit || 180;
+        window._legendaryTimeLeft = tl;
+        document.getElementById('legendary-cards-timer').textContent = formatTime(tl);
+        document.getElementById('legendary-cards-progress-text').textContent = '1 из ' + (_cardsData.questions ? _cardsData.questions.length : 0);
+        document.getElementById('legendary-cards-result').style.display = 'none';
+        document.getElementById('legendary-cards-question-area').style.display = '';
+        clearInterval(_legendaryTimerInterval);
+        _legendaryTimerInterval = setInterval(updateCardsTimer, 1000);
+        renderCardsQuestion(0);
+        openModal('legendary-cards-modal');
+    };
+
+    function updateCardsTimer() {
+        window._legendaryTimeLeft--;
+        document.getElementById('legendary-cards-timer').textContent = formatTime(window._legendaryTimeLeft);
+        if (window._legendaryTimeLeft <= 0) {
+            clearInterval(_legendaryTimerInterval);
+            showNotification('Время вышло!', 'error');
+            closeModal('legendary-cards-modal');
+            openModal('legendary-task-modal');
+            renderLegendaryTaskModal();
+        }
+    }
+
+    function renderCardsQuestion(index) {
+        if (!_cardsData || !_cardsData.questions || !_cardsData.questions.length || index >= _cardsData.questions.length) {
+            if (!_cardsData || !_cardsData.questions) console.error('renderCardsQuestion: no questions', _cardsData);
+            finishLegendaryCards();
+            return;
+        }
+        _cardsIndex = index;
+        const q = _cardsData.questions[index];
+        if (!q) { console.error('renderCardsQuestion: question missing at index', index, _cardsData); finishLegendaryCards(); return; }
+        const total = _cardsData.questions.length;
+        document.getElementById('legendary-cards-progress-text').textContent = (index + 1) + ' из ' + total;
+        const container = document.getElementById('legendary-cards-question');
+        let html = '<div class="quiz-question-card-inner">';
+        html += '<div class="question-number-badge">' + (index + 1) + '</div>';
+        html += '<div class="question-text">' + escapeTemplateString(q.question) + '</div>';
+        if (q.type === 'choice') {
+            html += '<div class="options">';
+            (q.answers || []).forEach((ans, ai) => {
+                html += '<div class="option" onclick="selectCardsAnswer(' + index + ', ' + ai + ')" data-q-index="' + index + '" data-ans-index="' + ai + '">';
+                html += '<span class="option-letter">' + String.fromCharCode(65 + ai) + '</span>';
+                html += '<span class="option-text">' + escapeTemplateString(ans) + '</span>';
+                html += '</div>';
+            });
+            html += '</div>';
+        } else {
+            html += '<div style="margin-top:16px;">';
+            html += '<input type="text" id="cards-input-' + index + '" class="form-control" placeholder="Введите ответ..." style="font-size:18px;padding:12px 16px;" autocomplete="off">';
+            html += '<button class="btn btn-primary" onclick="submitCardsInput(' + index + ')" style="margin-top:10px;width:100%;"><i class="fas fa-arrow-right"></i> Ответить</button>';
+            html += '</div>';
+        }
+        html += '</div>';
+        container.innerHTML = html;
+        if (q.type === 'input') {
+            setTimeout(function() {
+                const inp = document.getElementById('cards-input-' + index);
+                if (inp) {
+                    inp.focus();
+                    inp.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter') submitCardsInput(index);
+                    });
+                    // Restore previous answer if any
+                    if (_cardsAnswers[q.id] !== undefined) inp.value = _cardsAnswers[q.id];
+                }
+            }, 100);
+        }
+    }
+
+    window.selectCardsAnswer = function(qIndex, ansIndex) {
+        if (!_cardsData || !_cardsData.questions[qIndex]) return;
+        const q = _cardsData.questions[qIndex];
+        _cardsAnswers[q.id] = ansIndex;
+        const opts = document.querySelectorAll('#legendary-cards-question .option');
+        opts.forEach(function(opt, i) {
+            opt.style.pointerEvents = 'none';
+            if (i === ansIndex) opt.classList.add('selected');
+        });
+        setTimeout(function() { renderCardsQuestion(qIndex + 1); }, 300);
+    };
+
+    window.submitCardsInput = function(qIndex) {
+        if (!_cardsData || !_cardsData.questions[qIndex]) return;
+        const q = _cardsData.questions[qIndex];
+        const inp = document.getElementById('cards-input-' + qIndex);
+        if (!inp) return;
+        _cardsAnswers[q.id] = inp.value;
+        renderCardsQuestion(qIndex + 1);
+    };
+
+    async function finishLegendaryCards() {
+        if (!_cardsData) return;
+        const allAnswered = _cardsData.questions.every(function(q) { return _cardsAnswers[q.id] !== undefined; });
+        if (!allAnswered) {
+            showNotification('Ответьте на все вопросы', 'error');
+            return;
+        }
+        const answers = _cardsData.questions.map(function(q) {
+            return { id: q.id, answer: _cardsAnswers[q.id] };
+        });
+        const btn = document.querySelector('#legendary-cards-modal .btn-submit');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...'; }
+        try {
+            const resp = await fetch('/api/submit_legendary_cards', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({lesson_id: CURRENT_LESSON_ID, answers: answers})
+            });
+            const res = await resp.json();
+            if (res.success) {
+                clearInterval(_legendaryTimerInterval);
+                window._legendaryCardsCompleted = true;
+                document.getElementById('legendary-cards-question-area').style.display = 'none';
+                const resultEl = document.getElementById('legendary-cards-result');
+                resultEl.style.display = '';
+                let html = '<div class="quiz-result-card passed">';
+                html += '<div class="result-icon">🏆</div>';
+                html += '<div class="result-score">' + res.correct + ' из ' + res.total + '</div>';
+                html += '<div class="result-message">Карточки пройдены! +' + res.points + ' 🪙</div>';
+                html += '</div>';
+                if (res.results) {
+                    html += '<div class="quiz-details" style="margin-top:12px;">';
+                    res.results.forEach(function(r, idx) {
+                        html += '<div class="quiz-question-result ' + (r.correct ? 'correct' : 'incorrect') + '">';
+                        html += '<div class="question-text">' + (idx + 1) + '. ' + escapeTemplateString(r.correct_answer) + '</div>';
+                        html += '<div class="correct-answer"><strong>Правильный ответ:</strong> ' + escapeTemplateString(r.correct_answer) + '</div>';
+                        html += '</div>';
+                    });
+                    html += '</div>';
+                }
+                resultEl.innerHTML = html;
+                showNotification(res.message, 'success');
+                await loadUserData();
+                setTimeout(function() {
+                    closeModal('legendary-cards-modal');
+                    openModal('legendary-task-modal');
+                    renderLegendaryTaskModal();
+                    updateLegendaryAccessBtn();
+                }, 2000);
+            } else {
+                showNotification(res.error || 'Ошибка', 'error');
+            }
+        } catch(e) {
+            showNotification('Ошибка соединения', 'error');
+        }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Завершить'; }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await loadUserData();
+        await loadLesson();
+        buildNavigator();
+        setupNavigatorObserver();
+        if (typeof loadLessonsMenu === 'function') await loadLessonsMenu();
+        // Chat button
+        document.getElementById('chat-otlichnikov-btn')?.addEventListener('click', function() {
+            if (window.lessonProgress && window.lessonProgress.progress === 100) {
+                const lessonId = window.CURRENT_LESSON_ID;
+                openModal('chat-modal');
+                loadChatMessages(lessonId);
+            } else {
+                showNotification('Нужно 100% прохождение урока для доступа в чат отличников', 'info');
+            }
+        });
+        document.getElementById('chat-input')?.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                addChatMessage();
+            }
+        });
+        setTimeout(updateChatButtonState, 200);
+        setTimeout(updateLegendaryAccessBtn, 300);
+        // Re-check on progress update
+        const origRefresh = window.refreshProgress;
+        if (typeof origRefresh === 'function') {
+            window.refreshProgress = function() {
+                origRefresh.apply(this, arguments);
+                setTimeout(updateChatButtonState, 200);
+            };
+        }
+    });
+</script>
+
+<div class="modal" id="run-code-modal">
+    <div class="modal-content" style="max-width: 800px;">
+        <h3 class="modal-title"><i class="fas fa-terminal"></i> Запустить код</h3>
+        <button class="close-modal" onclick="closeModal('run-code-modal')">&times;</button>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="run-code-editor">Код</label>
+                <textarea id="run-code-editor" class="form-control" rows="10" placeholder="Код задачи"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="run-code-inputs">Входные данные (через запятую)</label>
+                <input id="run-code-inputs" class="form-control" placeholder="Например: 1, 2, 3">
+            </div>
+            <div class="modal-actions" style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+                <button class="btn btn-primary" type="button" onclick="executePythonCode()"><i class="fas fa-play"></i> Выполнить</button>
+                <button class="btn btn-outline" type="button" onclick="syncCodeBack()"><i class="fas fa-sync"></i> Сохранить в задание</button>
+            </div>
+            <div id="run-code-error" class="message error" style="display:none; margin-top: 12px;"></div>
+            <pre id="run-code-output" class="output" style="margin-top: 15px; min-height: 120px;">Здесь появится результат...</pre>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="test-results-modal">
+    <div class="modal-content" style="max-width: 760px;">
+        <h3 class="modal-title"><i class="fas fa-list"></i> Результаты проверки</h3>
+        <button class="close-modal" onclick="closeModal('test-results-modal')">&times;</button>
+        <div class="modal-body" id="test-results-content"></div>
+    </div>
+</div>
+
+<div class="modal" id="quiz-warning-modal">
+    <div class="modal-content" style="max-width: 480px; text-align: center;">
+        <h3 class="modal-title"><i class="fas fa-exclamation-triangle"></i> Внимание!</h3>
+        <button class="close-modal" onclick="closeModal('quiz-warning-modal')">&times;</button>
+        <div class="modal-body">
+            <p style="font-size: 18px; margin-bottom: 16px;">
+                Монеты за тест начисляются <strong>только за первое прохождение</strong>.
+            </p>
+            <p style="font-size: 15px; color: var(--text-gray); margin-bottom: 30px;">
+                При повторном прохождении монеты не выдаются, даже если вы ответите на все вопросы верно.
+            </p>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn btn-outline" onclick="closeModal('quiz-warning-modal')">Отмена</button>
+                <button class="btn btn-primary" onclick="beginQuiz()">Начать</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="dialogue-form-modal">
+    <div class="modal-content" style="max-width: 600px;">
+        <h3 class="modal-title"><i class="fas fa-comments"></i> <span id="dialogue-modal-title">Добавить новый чат</span></h3>
+        <button class="close-modal" onclick="closeModal('dialogue-form-modal')">&times;</button>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="dialogue-character">Персонаж</label>
+                <select id="dialogue-character" class="form-control">
+                    <option value="narrator">Рассказчик</option>
+                    <option value="captain">Капитан</option>
+                    <option value="gennadiy">Геннадий</option>
+                    <option value="victor">Виктор</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="dialogue-text">Текст реплики</label>
+                <textarea id="dialogue-text" class="form-control" rows="4" placeholder="Введите текст диалога..."></textarea>
+            </div>
+            <div class="form-group">
+                <label>Фото</label>
+                <div style="display: flex; gap: 12px; align-items: center;">
+                    <input type="file" id="dialogue-image-file" accept="image/*" style="flex: 1;">
+                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;">
+                        <input type="checkbox" id="dialogue-no-image" style="cursor: pointer;">
+                        Без фото
+                    </label>
+                </div>
+                <div id="dialogue-image-preview" style="margin-top: 12px; text-align: center;"></div>
+            </div>
+            <div class="modal-actions" style="display: flex; gap: 10px; margin-top: 20px;">
+                <button class="btn btn-outline" type="button" onclick="closeModal('dialogue-form-modal')">Отмена</button>
+                <button class="btn btn-primary" type="button" id="dialogue-submit-btn" onclick="submitDialogueForm()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="confirm-modal">
+    <div class="modal-content" style="max-width: 420px; text-align: center;">
+        <h3 class="modal-title"><i class="fas fa-exclamation-triangle"></i> Подтверждение</h3>
+        <button class="close-modal" onclick="closeModal('confirm-modal')">&times;</button>
+        <div class="modal-body">
+            <p id="confirm-text" style="font-size: 18px; margin-bottom: 30px;"></p>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn btn-outline" onclick="closeModal('confirm-modal')">Отмена</button>
+                <button class="btn btn-primary" onclick="window._confirmDelete()">Удалить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="comment-modal">
+    <div class="modal-content" style="max-width: 600px; max-height: 80vh;">
+        <h3 class="modal-title"><i class="fas fa-comments"></i> Обсуждение задания</h3>
+        <button class="close-modal" onclick="closeModal('comment-modal')">&times;</button>
+        <div class="modal-body">
+            <div id="comment-list" style="max-height: 350px; overflow-y: auto; margin-bottom: 15px;">
+                <p style="color: var(--text-gray); text-align: center;">Загрузка комментариев...</p>
+            </div>
+            <div id="comment-form-area">
+                <textarea id="comment-input" class="form-control" rows="3" placeholder="Напишите ваш комментарий..." style="resize: vertical;"></textarea>
+                <div style="display: flex; gap: 10px; margin-top: 10px;">
+                    <button class="btn btn-primary" onclick="addComment()" style="flex:1;"><i class="fas fa-paper-plane"></i> Отправить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="report-modal">
+    <div class="modal-content" style="max-width: 480px;">
+        <h3 class="modal-title"><i class="fas fa-flag"></i> Пожаловаться на комментарий</h3>
+        <button class="close-modal" onclick="closeModal('report-modal')">&times;</button>
+        <div class="modal-body">
+            <div id="report-reasons">
+                <label style="display:block;margin-bottom:8px;font-weight:600;">Причина жалобы:</label>
+                <label class="report-reason-label"><input type="radio" name="report-reason" value="Оскорбление других участников" checked> Оскорбление других участников</label>
+                <label class="report-reason-label"><input type="radio" name="report-reason" value="Нецензурная речь"> Нецензурная речь</label>
+                <label class="report-reason-label"><input type="radio" name="report-reason" value="Реклама услуг"> Реклама услуг</label>
+                <label class="report-reason-label"><input type="radio" name="report-reason" value="Ссылки на внешние источники"> Ссылки на внешние источники</label>
+                <label class="report-reason-label"><input type="radio" name="report-reason" value="Другое"> Другое</label>
+            </div>
+            <div id="report-custom-field" style="display:none;margin-top:12px;">
+                <textarea id="report-custom-text" class="form-control" rows="3" placeholder="Опишите подробнее..."></textarea>
+            </div>
+            <div id="report-message" class="message" style="display:none;margin-top:12px;"></div>
+            <div style="display:flex;gap:10px;margin-top:16px;">
+                <button class="btn btn-outline" onclick="closeModal('report-modal')" style="flex:1;">Отмена</button>
+                <button class="btn btn-primary" id="report-submit-btn" style="flex:1;">Отправить жалобу</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal" id="hint-confirm-modal">
+    <div class="modal-content" style="max-width: 420px; text-align: center;">
+        <h3 class="modal-title"><i class="fas fa-lightbulb"></i> Подсказка</h3>
+        <button class="close-modal" onclick="closeModal('hint-confirm-modal')">&times;</button>
+        <div class="modal-body">
+            <p id="hint-confirm-text" style="font-size: 18px; margin-bottom: 30px;"></p>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn btn-outline" onclick="closeModal('hint-confirm-modal')">Отмена</button>
+                <button class="btn btn-primary" onclick="confirmHintPurchase()">Купить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="chat-modal">
+        <div class="modal-content">
+        <h3 class="modal-title"><i class="fas fa-star"></i> ✨ Чат отличников — <span id="chat-modal-lesson-title"></span></h3>
+        <button class="close-modal" onclick="closeModal('chat-modal')">&times;</button>
+        <div id="chat-messages"></div>
+        <div id="chat-input-area">
+            <textarea id="chat-input" class="form-control" rows="2" placeholder="Написать сообщение... (макс. 1000 символов)" maxlength="1000"></textarea>
+            <button class="btn btn-primary chat-send-btn" onclick="addChatMessage()"><i class="fas fa-paper-plane"></i> Отправить</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="add-pair-modal">
+    <div class="modal-content" style="max-width: 480px;">
+        <h3 class="modal-title"><i class="fas fa-plus-circle"></i> Добавить пару</h3>
+        <button class="close-modal" onclick="closeModal('add-pair-modal')">&times;</button>
+        <div class="modal-body">
+            <div style="margin-bottom: 16px;">
+                <label style="display:block;margin-bottom:6px;font-weight:600;">Функция / оператор:</label>
+                <input type="text" id="add-pair-left" class="edit-textarea" style="width:100%;" placeholder="например: len()">
+            </div>
+            <div style="margin-bottom: 16px;">
+                <label style="display:block;margin-bottom:6px;font-weight:600;">Описание:</label>
+                <input type="text" id="add-pair-right" class="edit-textarea" style="width:100%;" placeholder="например: возвращает длину строки">
+            </div>
+            <div id="add-pair-error" style="color:var(--error-color);margin-bottom:10px;font-size:14px;"></div>
+            <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                <button class="btn btn-outline" onclick="closeModal('add-pair-modal')">Отмена</button>
+                <button class="btn btn-primary" onclick="saveAddMatchingPair()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- LEGENDARY SPEED CODING MODAL -->
+<div class="modal" id="legendary-speed-modal">
+    <div class="modal-content" style="max-width: 800px;">
+        <h3 class="modal-title"><i class="fas fa-bolt"></i> <span id="legendary-speed-title">Скоростное программирование</span></h3>
+        <button class="close-modal" onclick="closeModal('legendary-speed-modal');openModal('legendary-task-modal')">&times;</button>
+        <div class="modal-body">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <span style="font-size:14px;color:var(--text-gray);" id="legendary-speed-desc"></span>
+                <span style="font-size:24px;font-weight:700;color:var(--warning-color)" id="legendary-speed-timer">5:00</span>
+            </div>
+            <ul style="margin-bottom:12px;font-size:14px;" id="legendary-speed-reqs"></ul>
+            <div style="position:relative;">
+                <textarea class="code-editor" id="legendary-speed-editor" spellcheck="false" rows="8" style="min-height:200px;"></textarea>
+                <div class="code-toolbar">
+                    <button class="code-toolbar-btn" onclick="copyCode('legendary-speed-editor')" title="Копировать"><i class="fas fa-copy"></i></button>
+                </div>
+            </div>
+            <div class="editor-footer">
+                <button class="btn-run" onclick="runLegendarySpeedCode()" style="flex:1;"><i class="fas fa-play"></i> Запустить</button>
+                <button class="btn-run btn-submit-task" onclick="submitLegendarySpeed()" style="flex:2;margin-left:10px;"><i class="fas fa-paper-plane"></i> Отправить на проверку</button>
+            </div>
+            <div id="legendary-speed-error" style="display:none;margin-top:10px;font-size:13px;color:var(--error-color);"></div>
+            <pre class="output" id="legendary-speed-output" style="margin-top:12px;">Напишите код и нажмите отправить</pre>
+        </div>
+    </div>
+</div>
+
+<!-- LEGENDARY CARDS MODAL -->
+<div class="modal" id="legendary-cards-modal">
+    <div class="modal-content" style="max-width: 600px;">
+        <h3 class="modal-title"><i class="fas fa-clock"></i> Карточки на время</h3>
+        <button class="close-modal" onclick="closeModal('legendary-cards-modal');openModal('legendary-task-modal')">&times;</button>
+        <div class="modal-body">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <span id="legendary-cards-progress-text" style="font-size:14px;color:var(--text-gray);">1 из 5</span>
+                <span style="font-size:24px;font-weight:700;color:var(--warning-color)" id="legendary-cards-timer">3:00</span>
+            </div>
+            <div id="legendary-cards-question-area">
+                <div id="legendary-cards-question"></div>
+            </div>
+            <div id="legendary-cards-result" style="display:none;"></div>
+        </div>
+    </div>
+</div>
+
+<!-- LEGENDARY TASK OVERVIEW MODAL -->
+<div class="modal" id="legendary-task-modal">
+    <div class="modal-content" style="max-width: 480px; text-align: center;">
+        <h3 class="modal-title" style="font-size: 24px;">⚡ Легендарные испытания</h3>
+        <button class="close-modal" onclick="closeModal('legendary-task-modal')">&times;</button>
+        <div class="modal-body">
+            <div style="font-size: 48px; margin: 12px 0;">🏅</div>
+            <p style="font-size: 16px; color: var(--text-gray); margin-bottom: 20px; line-height: 1.5;">
+                Вы можете заработать <strong>бонусные баллы</strong>, <strong>бонусные проценты</strong> и <strong>бонусные монеты</strong>, если выполните оба легендарных испытания!
+            </p>
+            <div id="legendary-task-buttons" style="display:flex;flex-direction:column;gap:12px;margin-top:8px;"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
